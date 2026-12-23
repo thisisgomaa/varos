@@ -90,5 +90,9 @@ pub(super) fn show_waiting(app: &mut VectorcraftApp) {
 fn confirm(app: &mut VectorcraftApp, d: &Dialog) -> Result<Value, String> {
     let params = d.fields.get("__params").cloned().unwrap_or_else(|| json!({}));
     app.ui.dialog = None;
+    // Varos: a lossy overwrite deferred the original Close, Close All or Quit.
+    if let Some(request) = d.fields.get(crate::unsaved::AFTER_REPLACE) {
+        return crate::unsaved::replace_and_close(app, request, &params);
+    }
     app.run(&d.str("__command"), params)
 }

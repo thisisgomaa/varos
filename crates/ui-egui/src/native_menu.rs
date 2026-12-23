@@ -19,7 +19,8 @@
 //! which would skip VectorCraft's key rules (a focused text field takes ⌘A, ⌘C, ⌘V and ⌘Z; dialogs
 //! and the Type tool's input method have the keyboard). So the backend reports a key equivalent as
 //! [`Event::Key`], and [`key_events`] feeds it to egui as the key press it was (the clipboard
-//! events egui's window integration makes of ⌘X, ⌘C and ⌘V): the shortcut runs through
+//! events egui's window integration makes of ⌘X, ⌘C and text-field ⌘V). Canvas pastes keep their
+//! original chord without reading the clipboard until the command runs. All go through
 //! [`crate::shortcuts::handle`] exactly as without a native menu, user overrides included. A click
 //! is [`Event::Click`] and runs like an in-window menu click.
 //!
@@ -260,18 +261,48 @@ pub fn is_function_key(key: Key) -> bool {
     key.name().strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n))
 }
 
-/// The input egui's window integration would have made of a press of `sc` (key and modifiers
-/// held): the key press and its release, but for ⌘X, ⌘C and ⌘V the Cut, Copy and Paste events
-/// (Paste with the clipboard's text, from `paste_text`). A paste's release is left to the window's
-/// own key-up: one without a press or a Paste event is how a paste of a picture or a PDF is told
-/// apart ([`crate::shortcuts`]).
+/// Varos: a native canvas paste is a command, not an egui text paste or a guessed key release.
+/// Keep it until the shortcut pass, where dialogs and other keyboard owners can block it.
+pub(crate) fn feed_keys(app: &mut VectorcraftApp, ctx: &egui::Context, raw: &mut egui::RawInput, keys: Vec<KeyboardShortcut>) {
+    let mut events = Vec::new();
+    let mut paste = false;
+    for k in keys {
+        if k.logical_key == Key::V && k.modifiers.command {
+            paste = true;
+            if !app.session.tool_wants_text() && !ctx.text_edit_focused() {
+                if let Some(menu) = app.services.native_menu.as_mut() {
+                    menu.canvas_pastes.push(k.modifiers);
+                }
+                continue;
+            }
+        }
+        events.extend(key_events(k, || app.written_clipboard_text()));
+    }
+    if paste {
+        // AppKit owns this press. A host echo must not paste a second time.
+        raw.events.retain(|e| {
+            !matches!(
+                e,
+                egui::Event::Paste(_)
+                    | egui::Event::PasteImage(_)
+                    | egui::Event::Key { key: Key::V, modifiers: egui::Modifiers { command: true, .. }, .. }
+            )
+        });
+    }
+    raw.events.splice(0..0, events);
+}
+
+/// A key press and release, or the clipboard event a text editor takes. No text means no event.
 pub fn key_events(sc: KeyboardShortcut, paste_text: impl FnOnce() -> Option<String>) -> Vec<egui::Event> {
     let key = |pressed| egui::Event::Key { key: sc.logical_key, physical_key: None, pressed, repeat: false, modifiers: sc.modifiers };
     if sc.modifiers.command {
         match sc.logical_key {
             Key::X => return vec![egui::Event::Cut, key(false)],
             Key::C => return vec![egui::Event::Copy, key(false)],
-            Key::V => return paste_text().map(|t| t.replace("\r\n", "\n")).filter(|t| !t.is_empty()).map(egui::Event::Paste).into_iter().collect(),
+            Key::V => {
+                let text = paste_text().map(|t| t.replace("\r\n", "\n")).filter(|t| !t.is_empty());
+                return text.map(egui::Event::Paste).into_iter().collect();
+            }
             _ => {}
         }
     }
@@ -529,6 +560,7 @@ pub struct NativeMenu {
     /// Hash of the state the menus were last read in ([`state_hash`]).
     state: Option<u64>,
     clicks: Vec<Item>,
+    pub(crate) canvas_pastes: Vec<egui::Modifiers>,
     /// Something was chosen (AppKit may have toggled a check mark itself): read the menus again.
     dirty: bool,
     logged: bool,
@@ -536,7 +568,7 @@ pub struct NativeMenu {
 
 impl NativeMenu {
     pub fn new(backend: Box<dyn Backend>) -> NativeMenu {
-        NativeMenu { backend, state: None, clicks: Vec::new(), dirty: true, logged: false }
+        NativeMenu { backend, state: None, clicks: Vec::new(), canvas_pastes: Vec::new(), dirty: true, logged: false }
     }
 
     /// The key equivalents pressed since the last frame, for [`key_events`]; clicks wait for

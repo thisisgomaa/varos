@@ -1,4 +1,9 @@
 // Varos: one build-time identity for UI, files and protocol surfaces.
+
+/// The upstream VectorCraft release this fork's engine is based on. Update it with each upstream
+/// merge; the workspace version is Varos' own.
+const ENGINE_VERSION: &str = "0.17.0";
+
 fn main() {
     println!("cargo::rerun-if-env-changed=VAROS_PRODUCT_VERSION");
     // Worktrees have a .git file: ask git for the actual metadata paths.
@@ -19,9 +24,8 @@ fn main() {
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .unwrap_or_else(|| "unknown".into());
-    let engine = env!("CARGO_PKG_VERSION");
-    let product = std::env::var("VAROS_PRODUCT_VERSION").unwrap_or_else(|_| engine.into());
-    println!("cargo::rustc-env=VAROS_IDENTITY=Varos {product} (engine VectorCraft {engine}, build {sha})");
+    let product = std::env::var("VAROS_PRODUCT_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").into());
+    println!("cargo::rustc-env=VAROS_IDENTITY=Varos {product} (engine VectorCraft {ENGINE_VERSION}, build {sha})");
 }
 
 fn git(args: &[&str]) -> Option<String> {

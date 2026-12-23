@@ -25,8 +25,8 @@ implements the design. Items are grouped by where they live. "Hook" = the upstre
 ## C. Agents
 | # | Piece | What it does today | Where | Design need |
 |---|---|---|---|---|
-| C1 | Canvas presence | Orange (#c76a20) 1.5 px artboard outline + label chip above its top-right corner while an agent works; 1 px orange outlines on new/changed objects appearing one by one (25 ms stagger, ≤1.5 s), fading 0.9 s; artboard outline holds 4 s; human selection (azure) always wins. | `varos/agents.rs` (paint) | Chip typography/placement; outline weights; multi-agent colours? |
-| C2 | History rows | Agent steps get an orange icon + agent name right-aligned in orange. | `panels/history.rs` hook | Row design; the future per-agent review list (filter, "back to before this agent"). |
+| C1 | Canvas presence | Violet (#A855F7) 1.5 px artboard outline + label chip above its top-right corner while an agent works; 1 px violet outlines on new/changed objects appearing one by one (25 ms stagger, ≤1.5 s), fading 0.9 s; artboard outline holds 4 s; human selection (azure) always wins. | `varos/agents.rs` (paint) | Chip typography/placement; outline weights; multi-agent colours? |
+| C2 | History rows | Agent steps get a violet icon + agent name right-aligned in violet. | `panels/history.rs` hook | Row design; the future per-agent review list (filter, "back to before this agent"). |
 
 ## D. Upstream panels we have NOT touched yet (candidates for Varos designs)
 Color panel (→ port the Varos picker), Export / Export for Screens sheets (→ Varos export sheet), Control bar, Toolbar + flyouts, Layers, Properties, Swatches, Stroke, Appearance, Preferences, Document Setup, New Document, About.

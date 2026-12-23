@@ -139,7 +139,9 @@ fn keys_and_link_labels_give_no_field_the_keyboard() {
     }
     let mut h = Harness::new();
     let shapes = h.frame(vec![]);
-    for label in ["Opacity:", "Style:"] {
+    // Lite's bar has no link labels: their panels are in its "…" menu.
+    let links: &[&str] = if crate::varos::lite::ENABLED { &[] } else { &["Opacity:", "Style:"] };
+    for label in links {
         let at = text_at(&shapes, label).unwrap_or_else(|| panic!("{label} is drawn")).center();
         let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
         h.frame(vec![egui::Event::PointerMoved(at), button(true)]);
@@ -154,6 +156,9 @@ fn keys_and_link_labels_give_no_field_the_keyboard() {
 /// opens its menu.
 #[test]
 fn the_snapping_menu_is_a_link_label() {
+    if crate::varos::lite::ENABLED {
+        return; // It is an icon in Lite: varos/lite/tests_control_bar.rs.
+    }
     let mut h = Harness::new();
     let shapes = h.frame(vec![]);
     let label = text_at(&shapes, "Snapping").expect("Snapping is drawn");

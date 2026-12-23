@@ -70,7 +70,10 @@ pub fn save_project_to(project: &Project, o: &SaveOptions, w: impl Write) -> Res
     let mut pages = Vec::with_capacity(bodies.len());
     for (page, b) in project.pages.iter().zip(&bodies) {
         let mut scan = KeyScan::new(std::io::sink());
-        write_body(&mut scan, None, &b.d, false)?;
+        // Without blobs no key matters ([`Entries::images`] lists only blobs).
+        if !b.blobs.is_empty() {
+            write_body(&mut scan, None, &b.d, false)?;
+        }
         let entries = Entries { blobs: &b.blobs, linked: &b.linked, include_linked: o.include_linked };
         pages.push(PageBody { id: &page.id, name: &page.name, doc: &b.d, images: entries.images(&scan.keys, &mut blobs) });
     }

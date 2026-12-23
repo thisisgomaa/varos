@@ -17,6 +17,8 @@ const ROUNDED_RECTANGLE: &str = "roundedRectangle";
 #[derive(Clone, Copy, Debug)]
 pub struct ViewInfo {
     pub zoom: f64,
+    /// Varos Lite: optional dimensions for the canvas controls.
+    pub lite_handles: Option<vectorcraft_tools::varos_handles::LiteHandles>,
     pub outline: bool,
     pub smart_guides: bool,
     /// View → Show Guides: the ruler guides show (and, unlocked, can be picked).
@@ -41,6 +43,7 @@ impl Default for ViewInfo {
     fn default() -> Self {
         Self {
             zoom: 1.0,
+            lite_handles: None,
             outline: false,
             smart_guides: true,
             guides: true,
@@ -280,6 +283,7 @@ impl Session {
             auto_add_delete: !self.prefs.disable_auto_add_delete,
             selection_tolerance: self.prefs.selection_tolerance,
             anchor_size: self.prefs.anchor_size,
+            lite_handles: view.lite_handles, // Varos Lite
             path_only: self.prefs.object_selection_by_path_only,
             type_path_only: self.prefs.type_selection_by_path_only,
             double_click_isolate: self.prefs.double_click_to_isolate,

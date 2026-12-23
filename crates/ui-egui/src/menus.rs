@@ -1304,6 +1304,10 @@ pub fn check_params(session: &vectorcraft_engine::Session, id: &str, params: &Va
 /// handles its own way (a Window menu panel item that toggles, …) → `None` to leave it to the
 /// engine.
 pub fn run_ui_command(app: &mut VectorcraftApp, id: &str, p: &Value) -> Option<Result<Value, String>> {
+    // Varos Lite: its inspector shows every panel, so it answers the panel commands.
+    if let Some(result) = crate::varos::lite::command(app, id, p) {
+        return Some(result);
+    }
     // Varos: while the panel workspace presents the editor, it answers the layout commands.
     if let Some(result) = crate::varos::panel_system::command(app, id, p) {
         return Some(result);
@@ -2012,6 +2016,9 @@ pub fn checked(app: &VectorcraftApp, id: &str, p: &Value) -> Option<bool> {
         } else {
             crate::i18n::Lang::from_code(pref).is_some_and(|l| l.code().eq_ignore_ascii_case(lang))
         });
+    }
+    if let Some(on) = crate::varos::lite::checked(app, id, p) {
+        return Some(on); // Varos Lite: the panels on screen
     }
     if let Some(on) = crate::varos::panel_system::menu::checked(app, id, p) {
         return Some(on); // Varos: the panel workspace's Window items
@@ -3690,7 +3697,8 @@ pub(crate) fn render_items(app: &VectorcraftApp, ui: &mut egui::Ui, items: &[Ite
                 crate::varos::soon::submenu(ui, children);
             }
             Entry::Sub(label, children) => {
-                ui.menu_button(label, |ui| {
+                ui.menu_button(crate::varos::lite::menu::submenu_label(app, ui, label, children), |ui| {
+                    // Varos Lite: dim when nothing in it can run
                     widgets::menu_scroll(ui, |ui| {
                         ui.set_min_width(200.0);
                         render_items(app, ui, children, checks, clicked);
@@ -4485,6 +4493,7 @@ pub fn menu_strings() -> std::collections::BTreeSet<String> {
     }
     out.extend(crate::prefs_dialog::UI_FIELDS.iter().map(|f| f.2.to_string()));
     out.insert(crate::varos::panel_stack::PREF_LABEL.to_string()); // Varos
+    out.insert(crate::varos::lite::PREF_LABEL.to_string()); // Varos Lite
     out.extend(crate::dialogs::button_labels().into_iter().map(str::to_string));
     out.extend(crate::dialogs::FILM_GRAIN_FIELDS.iter().map(|(_, label, _)| label.to_string()));
     out.extend(crate::dialogs::PAINT_DAUB_BRUSH_TYPE_LABELS.iter().map(|label| label.to_string()));

@@ -9,10 +9,13 @@ pub(crate) mod boards;
 // Varos: the font menu's Arabic filter, samples and markers.
 pub(crate) mod arabic_fonts;
 pub(crate) mod cursors;
+// Varos: where the settings folder is, as the app says.
+pub mod data_dir;
 // Varos: concept A script-first font menu header.
 pub(crate) mod font_filters;
 pub(crate) mod home;
 pub mod icons;
+pub(crate) mod lite;
 // Varos: the Paragraph panel's kashida controls.
 pub(crate) mod kashida_ui;
 pub(crate) mod keys;

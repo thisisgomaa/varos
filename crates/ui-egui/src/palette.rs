@@ -80,7 +80,11 @@ pub fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let q = app.ui.palette_query.to_lowercase();
     let entries = entries(ctx, crate::i18n::current());
-    let matches: Vec<&Entry> = entries.iter().filter(|e| q.split_whitespace().all(|w| e.haystack.contains(w))).take(14).collect();
+    let matches: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| crate::varos::lite::palette_lists(&e.id, &e.shown, &q) && q.split_whitespace().all(|w| e.haystack.contains(w)))
+        .take(14)
+        .collect();
     let mut run: Option<String> = None;
     // The highlighted result (#1757): Up and Down move it (wrapping), the pointer over a result
     // takes it, and a new query starts again from the first.
@@ -101,38 +105,48 @@ pub fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
         }
         sel = sel.min(n - 1);
     }
-    egui::Area::new(egui::Id::unique("palette")).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_TOP, [0.0, 90.0]).show(ctx, |ui| {
-        egui::Frame::popup(ui.style()).fill(t.panel).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
-            ui.set_width(520.0);
-            let r = ui.add(egui::TextEdit::singleline(&mut app.ui.palette_query).hint_text(tl!("Search commands and tools…")).desired_width(500.0));
-            r.request_focus();
-            ui.add_space(6.0);
-            for (i, e) in matches.iter().enumerate() {
-                let resp = ui.add(
-                    egui::Button::new(e.shown.as_str())
-                        .shortcut_text(menus::pretty_shortcut(&e.shortcut))
-                        .min_size(egui::vec2(500.0, 24.0))
-                        .selected(i == sel),
-                );
-                if resp.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
-                    sel = i;
+    let shown =
+        egui::Area::new(egui::Id::unique("palette")).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_TOP, [0.0, 90.0]).show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).fill(t.panel).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                ui.set_width(if crate::varos::lite::ENABLED { 500.0 } else { 520.0 }); // Varos Lite: even margins
+                let r =
+                    ui.add(egui::TextEdit::singleline(&mut app.ui.palette_query).hint_text(tl!("Search commands and tools…")).desired_width(500.0));
+                r.request_focus();
+                ui.add_space(6.0);
+                crate::varos::theme::lite_appearance::menu(ui); // Varos Lite: plain rows
+                for (i, e) in matches.iter().enumerate() {
+                    let resp = ui.add(
+                        egui::Button::new(e.shown.as_str())
+                            .shortcut_text(menus::pretty_shortcut(&e.shortcut))
+                            .min_size(egui::vec2(500.0, 24.0))
+                            .selected(i == sel),
+                    );
+                    if resp.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                        sel = i;
+                    }
+                    if resp.clicked() {
+                        run = Some(e.id.clone());
+                    }
                 }
-                if resp.clicked() {
+                if ui.input(|i| i.key_pressed(egui::Key::Enter))
+                    && let Some(e) = matches.get(sel)
+                {
                     run = Some(e.id.clone());
                 }
-            }
-            if ui.input(|i| i.key_pressed(egui::Key::Enter))
-                && let Some(e) = matches.get(sel)
-            {
-                run = Some(e.id.clone());
-            }
+            });
         });
-    });
     ctx.data_mut(|d| d.insert_temp(sel_id, (sel, q)));
+    // Varos Lite: a press outside closes it, as every popup.
+    if crate::varos::lite::pressed_outside(ctx, shown.response.rect) {
+        app.ui.palette_open = false;
+    }
     if let Some(id) = run {
         app.ui.palette_open = false;
+        crate::varos::lite::leave_home(app, &id); // Varos Lite
         if let Some(tool) = id.strip_prefix("tool:") {
             app.select_tool(tool);
+        } else if let Some((id, params)) = crate::varos::lite::palette_target(&id) {
+            menus::invoke(app, &id, params); // Varos Lite: a dialog that asks first
         } else {
             menus::invoke(app, &id, json!({}));
         }

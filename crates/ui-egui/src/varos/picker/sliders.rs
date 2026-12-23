@@ -25,12 +25,10 @@ use crate::varos::theme_components::FOUNDATION;
 pub(crate) const HEADER_H: f32 = 72.0;
 pub(crate) const ROW_H: f32 = FOUNDATION.control_height;
 const LABEL_W: f32 = 18.0;
-pub(crate) const SLIDER_W: f32 = 140.0;
+pub(crate) const SLIDER_W: f32 = super::W - 100.0;
 pub(crate) const TRACK_H: f32 = 8.0;
 pub(crate) const KNOB_R: f32 = 7.0;
 const MODE_W: f32 = 100.0;
-/// The cluster sits this much higher than on the Wheel tab: top right of the Sliders header.
-const CLUSTER_LIFT: f32 = 188.0;
 
 /// The slider mode, kept with the picker's preferences; the readout follows it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,26 +246,13 @@ pub(super) fn show(ui: &mut Ui, origin: Pos2, st: &mut State, v: &View, prefs: &
         }
         super::fields::hex(ui, st, v, acts);
     });
-    super::cluster::show(ui, origin - vec2(0.0, CLUSTER_LIFT), v, acts);
+    super::cluster::show(ui, origin - vec2(0.0, super::cluster::LIFT), v, acts);
     for (index, &(label, lo, hi)) in channels(mode).iter().enumerate() {
         let row = Rect::from_min_size(origin + vec2(PAD, HEADER_H + index as f32 * ROW_H), vec2(super::W - PAD * 2.0, ROW_H));
         ui.painter().text(row.left_center(), egui::Align2::LEFT_CENTER, label, egui::FontId::monospace(FOUNDATION.control_font), t.text_dim);
         let track = Rect::from_min_size(egui::pos2(row.left() + LABEL_W, row.center().y - TRACK_H / 2.0), vec2(SLIDER_W, TRACK_H));
-        let hit = ui.interact(track.expand(KNOB_R), ui.scope_id().with(("varos-picker-channel", index)), Sense::click_and_drag());
-        // The release frame's own movement counts too (`drag_stopped`), for this channel's gesture.
-        let this = st.gesture == Some(Gesture::Channel(index));
-        if ((hit.is_pointer_button_down_on() || hit.clicked()) && (st.gesture.is_none() || this)) || (hit.drag_stopped() && this) {
-            st.start(Gesture::Channel(index));
-            if let Some(p) = hit.interact_pointer_pos() {
-                adopt_channel(st, mode, index, lo + (hi - lo) * ((p.x - track.left()) / track.width()).clamp(0., 1.));
-            }
-        }
+        channel_track(ui, track, st, mode, index, lo, hi);
         let values = values_for(st, mode);
-        let mut mesh = st.tracks.get(mode, values)[index].clone();
-        mesh.translate(track.min.to_vec2());
-        ui.painter().add(egui::Shape::mesh(mesh));
-        let knob = egui::pos2(track.left() + (values[index] - lo) / (hi - lo) * track.width(), track.center().y);
-        ui.painter().circle(knob, KNOB_R, egui::Color32::WHITE, Stroke::new(1.0, egui::Color32::BLACK));
         let field = Rect::from_min_max(egui::pos2(track.right() + PAD, row.top()), row.max);
         // CMYK shows a tenth of a percent, so a typed 12.5 reads back as it is stored.
         let places = if mode == Mode::Cmyk { 1 } else { 0 };
@@ -289,6 +274,66 @@ pub(super) fn show(ui: &mut Ui, origin: Pos2, st: &mut State, v: &View, prefs: &
             .inner;
         if let Some(value) = typed {
             adopt_channel(st, mode, index, (value as f32).clamp(lo, hi));
+            acts.push(Action::Commit);
+        }
+    }
+}
+
+fn channel_track(ui: &mut Ui, track: Rect, st: &mut State, mode: Mode, index: usize, lo: f32, hi: f32) {
+    let hit = ui.interact(track.expand(KNOB_R), ui.scope_id().with(("varos-picker-channel", index)), Sense::click_and_drag());
+    // The release frame's own movement counts too (`drag_stopped`), for this channel's gesture.
+    let this = st.gesture == Some(Gesture::Channel(index));
+    if ui.is_enabled() && (((hit.is_pointer_button_down_on() || hit.clicked()) && (st.gesture.is_none() || this)) || (hit.drag_stopped() && this)) {
+        st.start(Gesture::Channel(index));
+        if let Some(p) = hit.interact_pointer_pos() {
+            adopt_channel(st, mode, index, lo + (hi - lo) * ((p.x - track.left()) / track.width()).clamp(0., 1.));
+        }
+    }
+    let values = values_for(st, mode);
+    let mut mesh = st.tracks.get(mode, values)[index].clone();
+    mesh.translate(track.min.to_vec2());
+    ui.painter().add(egui::Shape::mesh(mesh));
+    let knob = egui::pos2(track.left() + (values[index] - lo) / (hi - lo) * track.width(), track.center().y);
+    ui.painter().circle(knob, KNOB_R, egui::Color32::WHITE, Stroke::new(1.0, egui::Color32::BLACK));
+}
+
+/// Space-saving channel sliders for the left side of the Lite palette.
+pub(super) fn compact(ui: &mut Ui, rect: Rect, st: &mut State, prefs: &mut super::Prefs, acts: &mut Vec<Action>) {
+    let mode = prefs.mode;
+    let mode_rect = Rect::from_min_size(rect.min, vec2(MODE_W, 30.));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(mode_rect), |ui| {
+        let index = MODES.iter().position(|m| *m == mode).unwrap_or(0);
+        if let Some(m) = crate::widgets::dropdown_names_named(ui, "varos-picker-mode", Some(tl!("Color Mode")), NAMES[index], &NAMES, MODE_W)
+            .and_then(|i| MODES.get(i))
+        {
+            prefs.mode = *m;
+        }
+    });
+    let t = Tokens::get(ui.ctx());
+    for (i, &(name, lo, hi)) in channels(mode).iter().enumerate() {
+        let row = Rect::from_min_size(rect.min + vec2(0., 40. + i as f32 * 34.), vec2(rect.width(), 28.));
+        ui.painter().text(row.left_center(), egui::Align2::LEFT_CENTER, name, egui::FontId::monospace(FOUNDATION.control_font), t.text_dim);
+        let track = Rect::from_center_size(row.center() - vec2(22., 0.), vec2(row.width() - 82., TRACK_H));
+        channel_track(ui, track, st, mode, i, lo, hi);
+        let field = Rect::from_min_max(egui::pos2(row.right() - 50., row.top()), row.max);
+        let value = values_for(st, mode)[i];
+        let places = usize::from(mode == Mode::Cmyk);
+        let typed = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(field), |ui| {
+                crate::widgets::range_field_named(
+                    ui,
+                    ("compact-channel", i),
+                    Some(name),
+                    value as f64,
+                    lo as f64..=hi as f64,
+                    "",
+                    places,
+                    field.width(),
+                )
+            })
+            .inner;
+        if let Some(value) = typed.filter(|_| ui.is_enabled()) {
+            adopt_channel(st, mode, i, value as f32);
             acts.push(Action::Commit);
         }
     }

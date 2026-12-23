@@ -493,6 +493,7 @@ pub const CARD_RADIUS: u8 = crate::varos::theme_components::FOUNDATION.box_radiu
 /// the same stroke.
 pub fn strong_selected_text(ui: &mut egui::Ui) {
     ui.visuals_mut().selection.stroke.color = Tokens::get(ui.ctx()).text_strong;
+    crate::varos::lite::field::selection(ui); // Varos Lite
 }
 
 pub const FONT_UI: &str = "ui";

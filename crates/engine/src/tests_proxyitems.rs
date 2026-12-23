@@ -103,3 +103,42 @@ fn the_last_colour_keeps_its_model() {
     s.execute("paint.lastColor", &json!({})).unwrap();
     assert_eq!(s.proxy_paints().0.color(), Some(Color::cmyk(0.1, 0.9, 0.2, 0.0)));
 }
+
+#[test]
+fn swap_can_use_the_active_row_without_changing_the_top_fill() {
+    let mut s = session();
+    let id = two_fills(&mut s, 10.0);
+    s.execute("appearance.setItem", &json!({"index": 1, "color": "#00ff00", "visible": false})).unwrap();
+    s.execute("appearance.setActiveItem", &json!({"index": 0})).unwrap();
+    let undo = s.doc().unwrap().history.undo.len();
+    s.execute("paint.swap", &json!({"activeItem": true})).unwrap();
+    assert_eq!(item_hex(&s, id, 0), "#00ff00");
+    assert_eq!(item_hex(&s, id, 1), "#ff0000");
+    assert_eq!(item_hex(&s, id, 2), "#0000ff");
+    assert!(!s.doc().unwrap().doc.node(id).unwrap().appearance.items[1].visible());
+    assert_eq!(s.doc().unwrap().history.undo.len(), undo + 1);
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(item_hex(&s, id, 0), "#ff0000");
+    assert_eq!(item_hex(&s, id, 1), "#00ff00");
+}
+
+#[test]
+fn swap_keeps_the_active_stroke_when_inserting_the_first_fill() {
+    let mut s = session();
+    let r = s.execute("shape.rectangle", &json!({"x": 10, "y": 10, "width": 50, "height": 50})).unwrap();
+    let id = NodeId(r["id"].as_u64().unwrap());
+    s.execute("appearance.removeItem", &json!({"index": 0})).unwrap();
+    s.execute("appearance.addStroke", &json!({})).unwrap();
+    s.execute("appearance.setItem", &json!({"index": 0, "color": "#ff0000"})).unwrap();
+    s.execute("appearance.setItem", &json!({"index": 1, "color": "#0000ff"})).unwrap();
+    s.execute("appearance.setActiveItem", &json!({"index": 0})).unwrap();
+    s.execute("paint.swap", &json!({"activeItem": true})).unwrap();
+
+    let ap = &s.doc().unwrap().doc.node(id).unwrap().appearance;
+    assert_eq!(ap.items.len(), 3);
+    assert!(ap.items[0].is_fill());
+    assert_eq!(item_hex(&s, id, 0), "#ff0000");
+    assert_eq!(s.appearance_item(), Some(1));
+    assert!(ap.stroke_at(s.appearance_item()).unwrap().paint.is_none());
+    assert_eq!(item_hex(&s, id, 2), "#0000ff");
+}

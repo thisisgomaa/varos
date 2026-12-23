@@ -496,7 +496,7 @@ fn removed_objects_stop_showing_for_every_agent() {
 }
 
 #[test]
-fn the_persons_selection_wins_over_orange() {
+fn the_persons_selection_wins_over_violet() {
     let fx = fixture();
     let now = Instant::now();
     let mut p = Presence::new();
@@ -887,4 +887,22 @@ mod boards {
         r.retain(|uid| uid == 2);
         assert_eq!(r.of(1, &d1), 1, "a closed board starts over");
     }
+}
+
+/// An isolated profile keeps its endpoint files to itself, and a run without preferences has none.
+#[test]
+fn the_agents_folder_follows_an_isolated_profile() {
+    use crate::endpoint::{DIR_ENV, dir_with};
+    let dir = |vars: &[(&str, &str)]| {
+        dir_with(|key| match key {
+            "HOME" | "APPDATA" | "XDG_CONFIG_HOME" => Some("/user".into()),
+            _ => vars.iter().find(|(k, _)| *k == key).map(|(_, v)| v.into()),
+        })
+    };
+    let (config, none) = (("VECTORCRAFT_CONFIG_DIR", "/isolated"), ("VECTORCRAFT_NO_PREFS", "1"));
+    assert_eq!(dir(&[config]), Some("/isolated/agents".into()));
+    assert_eq!(dir(&[config, none, (DIR_ENV, "/agents")]), Some("/agents".into()), "its own override wins");
+    assert_eq!(dir(&[("VECTORCRAFT_CONFIG_DIR", "")]), None);
+    assert_eq!(dir(&[none]), None);
+    assert!(dir(&[]).unwrap().starts_with("/user"));
 }

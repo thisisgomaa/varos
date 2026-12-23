@@ -13,7 +13,7 @@ use crate::varos::theme_components::FOUNDATION;
 
 pub(crate) const ROW_H: f32 = 33.0;
 const HEX_W: f32 = 56.0;
-const ALPHA_W: f32 = 80.0;
+pub(super) const ALPHA_W: f32 = super::W - 160.0;
 const PERCENT_W: f32 = 52.0;
 const CHECKER: f32 = 4.0;
 
@@ -49,10 +49,11 @@ pub(crate) fn parse_hex(s: &str) -> Option<([f32; 3], Option<f32>)> {
 fn text_field(ui: &mut Ui, id: egui::Id, label: egui::Id, shown: &str, width: f32, hint: &str) -> Option<String> {
     let t = Tokens::get(ui.ctx());
     let focused = ui.memory(|m| m.has_focus(id));
+    let line = crate::varos::lite::field::focus(&t);
     let mut buf = if focused { ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| shown.to_string()) } else { shown.to_string() };
     let resp = egui::Frame::NONE
         .fill(t.input)
-        .stroke(Stroke::new(1.0, if focused { t.accent } else { t.input_border }))
+        .stroke(Stroke::new(1.0, if focused { line } else { t.input_border }))
         .corner_radius(CTRL_R)
         .inner_margin(egui::Margin::same(FOUNDATION.field_margin))
         .show(ui, |ui| {
@@ -101,9 +102,9 @@ pub(super) fn hex(ui: &mut Ui, st: &mut State, v: &View, acts: &mut Vec<Action>)
 }
 
 /// The alpha track `width` wide (knob room included) and its gesture.
-fn alpha_slider(ui: &mut Ui, st: &mut State, v: &View, width: f32) {
+pub(super) fn alpha_slider(ui: &mut Ui, st: &mut State, v: &View, width: f32) {
     let t = Tokens::get(ui.ctx());
-    let enabled = v.alpha.is_some();
+    let enabled = ui.is_enabled() && v.alpha.is_some();
     let (r, resp) = ui.allocate_exact_size(vec2(width, FOUNDATION.control_height), if enabled { Sense::click_and_drag() } else { Sense::hover() });
     let track = Rect::from_center_size(r.center(), vec2(r.width() - super::sliders::KNOB_R * 2.0, super::sliders::TRACK_H));
     checker(&ui.painter_at(track), track, t.text_disabled, t.text_dim);
@@ -133,7 +134,7 @@ fn alpha_slider(ui: &mut Ui, st: &mut State, v: &View, width: f32) {
 }
 
 /// The percentage field of the alpha.
-fn alpha_field(ui: &mut Ui, st: &mut State, v: &View, acts: &mut Vec<Action>) {
+pub(super) fn alpha_field(ui: &mut Ui, st: &mut State, v: &View, acts: &mut Vec<Action>) {
     ui.add_enabled_ui(v.alpha.is_some(), |ui| {
         let typed = super::control_corners(ui, |ui| {
             // Named for assistive technology (egui 0.37's harness checks every field has a name).
@@ -147,19 +148,45 @@ fn alpha_field(ui: &mut Ui, st: &mut State, v: &View, acts: &mut Vec<Action>) {
     });
 }
 
+const NONE_SIDE: f32 = 22.0;
+const NONE_SPACE: f32 = if crate::varos::lite::ENABLED { NONE_SIDE + 6.0 } else { 0.0 };
+
+pub(super) fn none(ui: &mut Ui, left_center: Pos2, v: &View, acts: &mut Vec<Action>) {
+    let t = Tokens::get(ui.ctx());
+    let paint = if v.fill_active { &v.paints.0 } else { &v.paints.1 };
+    let active = !v.mixed && matches!(paint, vectorcraft_color::Paint::None);
+    let r = Rect::from_center_size(left_center + vec2(NONE_SIDE / 2.0, 0.0), egui::Vec2::splat(NONE_SIDE));
+    let resp = ui.interact(r, ui.scope_id().with("varos-picker-none"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, tl!("None")));
+    let edge = if active {
+        t.accent
+    } else if resp.hovered() {
+        t.text
+    } else {
+        t.border
+    };
+    ui.painter().rect(r, CTRL_R, t.input, Stroke::new(1.5, edge), egui::StrokeKind::Inside);
+    let chip = r.shrink(3.0);
+    ui.painter().rect_filled(chip, CTRL_R, t.text_strong);
+    ui.painter().line_segment([chip.left_bottom(), chip.right_top()], Stroke::new(2.0, t.error));
+    if resp.on_hover_text(tl!("None")).clicked() {
+        acts.push(Action::NoneTarget);
+    }
+}
+
 /// The row under the Wheel and Harmony tabs: hex, alpha slider, percentage. Under the Sliders
 /// tab (whose header has the hex field): `A`, a slider as wide as the channel tracks, percentage.
 pub(super) fn row(ui: &mut Ui, origin: Pos2, st: &mut State, v: &View, sliders: bool, acts: &mut Vec<Action>) {
     let t = Tokens::get(ui.ctx());
-    let rect = Rect::from_min_size(origin + vec2(PAD, 0.0), vec2(super::W - PAD * 2.0, ROW_H));
+    let rect = Rect::from_min_size(origin + vec2(PAD + NONE_SPACE, 0.0), vec2(super::W - PAD * 2.0 - NONE_SPACE, ROW_H));
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         if sliders {
             ui.label(egui::RichText::new("A").font(egui::FontId::monospace(FOUNDATION.control_font)).color(t.text_dim));
-            alpha_slider(ui, st, v, super::sliders::SLIDER_W + super::sliders::KNOB_R * 2.0);
+            alpha_slider(ui, st, v, super::sliders::SLIDER_W + super::sliders::KNOB_R * 2.0 - NONE_SPACE);
         } else {
             hex(ui, st, v, acts);
-            alpha_slider(ui, st, v, ALPHA_W);
+            alpha_slider(ui, st, v, ALPHA_W - NONE_SPACE);
         }
         alpha_field(ui, st, v, acts);
     });
@@ -177,6 +204,40 @@ pub(crate) fn checker(p: &egui::Painter, r: Rect, dark: Color32, light: Color32)
             let (x, y) = (r.left() + gx as f32 * CHECKER, r.top() + gy as f32 * CHECKER);
             let cell = Rect::from_min_max(egui::pos2(x, y), egui::pos2((x + CHECKER).min(r.right()), (y + CHECKER).min(r.bottom())));
             p.rect_filled(cell, 0.0, light);
+        }
+    }
+}
+
+/// A single recessed hex field, with the hash drawn inside its border.
+pub(super) fn compact_hex(ui: &mut Ui, rect: Rect, st: &mut State, v: &View, acts: &mut Vec<Action>) {
+    let id = ui.scope_id().with("lite-picker-hex");
+    let focused = ui.memory(|m| m.has_focus(id));
+    let shown = if v.mixed { String::new() } else { hex_digits(st.rgb()) };
+    let mut buf = if focused || ui.memory(|m| m.had_focus_last_frame(id)) {
+        ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| shown.clone())
+    } else {
+        shown.clone()
+    };
+    use crate::varos::lite::details::selection::{Prefix, prefixed};
+    let text = egui::TextEdit::singleline(&mut buf).char_limit(9);
+    let area = egui::UiBuilder::new().max_rect(rect);
+    let field = |ui: &mut Ui| prefixed(ui, Prefix::Letter("#"), |ui| crate::varos::lite::field::edit(ui, id, rect.width(), text)).0;
+    let resp = ui.scope_builder(area, field).inner;
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), "Hex"));
+    ui.data_mut(|d| d.insert_temp(id, buf.clone()));
+    if ui.is_enabled()
+        && resp.lost_focus()
+        && !ui.input(|i| i.key_pressed(egui::Key::Escape))
+        && buf != shown
+        && let Some((c, alpha)) = parse_hex(&buf)
+    {
+        let color = Color::rgb(c[0], c[1], c[2]);
+        st.adopt_rgb(c);
+        if let Some(a) = alpha.filter(|_| v.alpha.is_some()) {
+            st.hsva[3] = a;
+            acts.push(Action::SetWithAlpha(color, a));
+        } else {
+            acts.push(Action::Set(color));
         }
     }
 }

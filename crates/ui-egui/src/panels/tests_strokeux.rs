@@ -165,6 +165,9 @@ fn weight_presets_display_cleanly_in_their_native_unit() {
 /// tenth with Ctrl/Cmd, as ↑/↓ do in the focused field, while a plain click steps one point.
 #[test]
 fn stroke_weight_stepper_uses_ten_point_shift_steps() {
+    if crate::varos::lite::ENABLED {
+        return; // Varos Lite has no stepper: varos/lite/tests_control_bar.rs steps it by keys.
+    }
     use super::tests_appearance::frame_raw;
 
     let ctx = egui::Context::default();

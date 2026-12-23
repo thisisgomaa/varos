@@ -266,20 +266,25 @@ pub fn fit(app: &mut VectorcraftApp, how: &str) {
         _ => st.doc.artboards.get(current).or(st.doc.artboards.first()).map(|a| a.rect).or_else(|| crate::varos::home::board_bounds(&st.doc)), // Varos: fit a free canvas.
     };
     let Some(target) = target else { return };
+    let area = crate::varos::lite::fit_rect(app, rect); // Varos Lite: clear of the floating strips.
     let zoom = if how == "view.actualSize" {
         actual_size_zoom(app.session.prefs.display_print_size)
     } else {
         // The width and height of the box round the target turned with the view, at zoom 1.
         let (sn, cs) = app.view().map_or(0.0, |v| v.rotation.to_radians()).sin_cos();
         let (w, h) = (target.width(), target.height());
-        let zx = (rect.width() as f64 - 60.0) / (w * cs.abs() + h * sn.abs()).max(1.0);
-        let zy = (rect.height() as f64 - 60.0) / (w * sn.abs() + h * cs.abs()).max(1.0);
+        let zx = (area.width() as f64) / (w * cs.abs() + h * sn.abs()).max(1.0);
+        let zy = (area.height() as f64) / (w * sn.abs() + h * cs.abs()).max(1.0);
         zx.min(zy).clamp(0.0313, 640.0)
     };
     let Some(v) = app.view_mut() else { return };
     v.center = target.center();
     v.fitted = true;
     v.zoom = zoom;
+    if how != "view.actualSize" {
+        // Varos Lite: the strips' room can differ from side to side.
+        v.center -= Xf::new(rect, v).delta_to_doc(area.center() - rect.center());
+    }
 }
 
 /// Paint the document canvas, complete or cached artwork, navigation and tool overlays.
@@ -317,7 +322,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     // Normal Screen Mode and Full Screen Mode with Menu Bar keep the scroll bars along the right
     // and bottom edges; Full Screen and Presentation Mode have none.
     let outer = full;
-    let bars = app.ui.screen_mode < 2;
+    let bars = !crate::varos::lite::ENABLED && app.ui.screen_mode < 2; // Varos Lite
     let full = if bars { egui::Rect::from_min_max(full.min, full.max - vec2(SCROLL_BAR, SCROLL_BAR)) } else { full };
     let rect = if app.ui.view.rulers && app.ui.screen_mode < 3 { egui::Rect::from_min_max(full.min + vec2(RULER, RULER), full.max) } else { full };
     // Dock layout can differ by fractions of a device pixel between fresh windows.
@@ -376,7 +381,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     // An artboard with a background color draws its paper in that color. With Simulate Colored Paper
     // on, the canvas multiplies it with the paper color: each sRGB channel is artboard × paper / 255,
     // rounded. The transparency grid, while it shows, covers it as it covers the others.
-    painter.rect_filled(rect, 0.0, t.pasteboard);
+    painter.rect_filled(rect, 0.0, crate::varos::lite::backdrop(t.pasteboard));
     if app.ui.view.artboards && !app.ui.view.outline {
         let setup = &doc.setup;
         let grid = (st.transparency_grid && setup.background == vectorcraft_doc::Background::Transparent).then(|| checker_texture(ui.ctx(), setup));
@@ -712,8 +717,9 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
             hidden_chars_overlay(app, &painter, &xf);
         }
     }
-    crate::varos::agents::paint(app, &painter, &xf); // Varos: agents at work, in orange
-    draw_overlays(&painter, &xf, &overlays, &t, HandleLook::of(&app.session.prefs));
+    crate::varos::agents::paint(app, &painter, &xf); // Varos: agents at work, in violet
+    let edits_anchors = vectorcraft_tools::catalog::edits_anchors(app.session.tool_id());
+    draw_overlays(&painter, &xf, &overlays, &t, HandleLook::of(&app.session.prefs), edits_anchors);
     if !revolve_edit {
         shaper_widget_overlay(app, &painter, &xf);
     }
@@ -1006,7 +1012,23 @@ fn handle_input(app: &mut VectorcraftApp, ui: &Ui, resp: &egui::Response, rect: 
     // Zoom around the pointer, and scroll ([`wheel`]): fingers pinching on a touch screen may also
     // slide. Then turn the view about the pointer for a trackpad rotation ([`trackpad_turn`]). The
     // tool's events below take their document points from the view this moves to.
-    if resp.hovered() {
+    // The smoothed tail of a wheel turn over a docked or floating inspector
+    // must not move the artwork if the pointer has already returned to it.
+    let canvas_turn = if crate::varos::lite::ENABLED {
+        let owner = turn_id.with("lite-canvas");
+        let over = ui.rect_contains_pointer(rect);
+        if ui.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::MouseWheel { .. } | egui::Event::Zoom(_) | egui::Event::Rotate(_) | egui::Event::Touch { .. }))
+        }) {
+            ui.data_mut(|d| d.insert_temp(owner, over));
+        }
+        over && ui.data(|d| d.get_temp::<bool>(owner).unwrap_or(true))
+    } else {
+        true
+    };
+    if resp.hovered() && canvas_turn {
         if (factor - 1.0).abs() > 1e-6
             && let (Some(p), Some(vm)) = (hover, app.view_mut())
         {
@@ -1611,20 +1633,17 @@ struct ThumbDrag {
     max: f32,
 }
 
-/// A marquee around screen rectangle `r`: dark dashes over a light line, so it shows on a white
-/// artboard and on the grey pasteboard alike (#725).
+/// A zoom marquee around screen rectangle `r`.
 fn marquee(p: &egui::Painter, r: egui::Rect) {
-    marquee_through(p, &[r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()]);
+    marquee_through(p, vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()]);
 }
 
 /// A [`marquee`] through the screen corners `q` in turn, back to the first: a document rectangle's
 /// [`Xf::quad`] in a rotated view.
-fn marquee_through(p: &egui::Painter, q: &[Pos2]) {
-    let pts: Vec<Pos2> = q.iter().chain(q.first()).copied().collect();
-    p.add(Shape::line(pts.clone(), Stroke::new(1.0, Color32::from_white_alpha(230))));
-    for w in pts.windows(2) {
-        p.extend(Shape::dashed_line(&[w[0], w[1]], Stroke::new(1.0, Color32::from_gray(40)), 3.0, 3.0));
-    }
+fn marquee_through(p: &egui::Painter, q: Vec<Pos2>) {
+    // Varos: selection and zoom share one solid outline and a light selection tint.
+    let color = Tokens::get(p.ctx()).selection;
+    p.add(Shape::convex_polygon(q, color.gamma_multiply(0.12), Stroke::new(1.0, color)));
 }
 
 /// What the wheel, a pinch and a two-finger drag on a touch screen did over the canvas this frame:
@@ -2568,10 +2587,16 @@ fn selected_anchor(c: Color32) -> Color32 {
     if c == Color32::from_rgb(0x4f, 0x80, 0xff) { Color32::from_rgb(0x3d, 0x82, 0xff) } else { c }
 }
 
+// Varos Lite: the tools receive the same dimensions through ViewInfo.
+pub(crate) fn lite_handles(prefs: &vectorcraft_engine::Prefs) -> Option<vectorcraft_tools::varos_handles::LiteHandles> {
+    crate::varos::lite::ENABLED.then(|| vectorcraft_tools::varos_handles::LiteHandles::new(prefs.anchor_size))
+}
+
 /// How anchors and handles look: Selection & Anchor Display › Size and Handles.
 #[derive(Clone, Copy)]
 struct HandleLook<'a> {
-    /// Points bigger (or smaller) than the default size 3, per step of Size (1–7).
+    lite: Option<vectorcraft_tools::varos_handles::LiteHandles>,
+    /// Change from a 5 pt anchor in direct editing and tool overlays.
     grow: f32,
     /// `solid` (the default), `hollow` or `large`.
     style: &'a str,
@@ -2579,12 +2604,19 @@ struct HandleLook<'a> {
 
 impl<'a> HandleLook<'a> {
     fn of(prefs: &'a vectorcraft_engine::Prefs) -> Self {
-        Self { grow: prefs.anchor_size.clamp(1, 7) as f32 - 3.0, style: &prefs.handle_style }
+        let lite = lite_handles(prefs);
+        let grow = lite.map_or(prefs.anchor_size.clamp(1, 7) as f32 - 3.0, |h| h.anchor - 5.0);
+        Self { lite, grow, style: &prefs.handle_style }
+    }
+
+    // Varos Lite: keep the line finer than its dot, even at the largest size.
+    fn direction_stroke(self, color: Color32) -> Stroke {
+        Stroke::new(1.0 + self.grow * 0.125, color)
     }
 
     /// A direction handle's end at `c`: a solid dot, a hollow one or a larger solid one.
     fn draw(self, p: &egui::Painter, c: Pos2, color: Color32) {
-        let r = 2.75 + self.grow / 2.0;
+        let r = self.lite.map_or(2.75 + self.grow / 2.0, |h| h.dot_radius);
         let hollow = self.style == "hollow";
         p.circle_filled(c, if self.style == "large" { r + 1.5 } else { r }, if hollow { Color32::WHITE } else { color });
         if hollow {
@@ -2959,11 +2991,10 @@ fn selection_overlay(app: &mut VectorcraftApp, p: &egui::Painter, xf: &Xf, curve
     let tool = app.session.tool_id();
     let direct = vectorcraft_tools::catalog::edits_anchors(tool);
     let curvature = tool == "curvature";
-    // Selection & Anchor Display › Size (1–7, 3 the default): anchors, handles and the bounding
-    // box's handles a point bigger or smaller per step.
+    // Varos Lite uses the same anchor dimensions in Selection and Direct Selection.
     let look = HandleLook::of(&app.session.prefs);
     let grow = look.grow;
-    let anchor = |direct: bool| grow + if direct { 5.0 } else { 4.0 };
+    let anchor = |direct: bool| look.lite.map_or(grow + if direct { 5.0 } else { 4.0 }, |h| h.anchor);
     // The selected anchors' handles (drawn once they are counted: Show handles when multiple
     // anchors are selected off shows them for a single one only).
     let (mut handles, mut with_handles) = (vec![], 0);
@@ -3078,7 +3109,7 @@ fn selection_overlay(app: &mut VectorcraftApp, p: &egui::Painter, xf: &Xf, curve
     }
     if app.session.prefs.show_handles_multiple_anchors || with_handles <= 1 {
         for (sp, hp, color) in handles {
-            p.line_segment([sp, hp], Stroke::new(1.0, color));
+            p.line_segment([sp, hp], look.direction_stroke(color));
             look.draw(p, hp, color);
         }
     }
@@ -3109,9 +3140,10 @@ fn selection_overlay(app: &mut VectorcraftApp, p: &egui::Painter, xf: &Xf, curve
     {
         for (id, q) in w.visible_on() {
             let (sp, color) = (xf.to_screen(q), c32(st.doc.layer_color(id)));
-            p.circle_filled(sp, 3.0, Color32::WHITE);
-            p.circle_stroke(sp, 3.0, Stroke::new(1.0, color));
-            p.circle_filled(sp, 1.0, color);
+            let radius = look.lite.map_or(3.0, |h| h.corner_radius);
+            p.circle_filled(sp, radius, Color32::WHITE);
+            p.circle_stroke(sp, radius, Stroke::new(1.0, color));
+            p.circle_filled(sp, radius / 3.0, color);
         }
     }
     // Bounding box with handles (Selection tool).
@@ -3120,7 +3152,8 @@ fn selection_overlay(app: &mut VectorcraftApp, p: &egui::Painter, xf: &Xf, curve
         p.add(Shape::closed_line(b.corners().iter().map(|q| xf.to_screen(*q)).collect(), Stroke::new(1.0, color)));
         for h in vectorcraft_tools::bbox::Handle::ALL {
             let c = xf.to_screen(b.to_doc() * h.pos(b.rect));
-            let hr = egui::Rect::from_center_size(c, vec2(6.0 + grow, 6.0 + grow));
+            let side = look.lite.map_or(6.0 + grow, |h| h.box_side);
+            let hr = egui::Rect::from_center_size(c, vec2(side, side));
             p.rect_filled(hr, 0.0, Color32::WHITE);
             p.rect_stroke(hr, 0.0, Stroke::new(1.0, color), StrokeKind::Inside);
         }
@@ -3378,11 +3411,12 @@ fn names_an_artboard(text: &str) -> bool {
     text.split_once(" - ").is_some_and(|(n, _)| n.len() >= 2 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn draw_overlays(p: &egui::Painter, xf: &Xf, overlays: &[Overlay], t: &Tokens, look: HandleLook) {
-    for o in overlays {
+fn draw_overlays(p: &egui::Painter, xf: &Xf, overlays: &[Overlay], t: &Tokens, look: HandleLook, edits_anchors: bool) {
+    let mut overlays = overlays.iter().peekable();
+    while let Some(o) = overlays.next() {
         match o {
             // Where the tools select: the document rectangle, turned with the view.
-            Overlay::Marquee(r) => marquee_through(p, &xf.quad(*r)),
+            Overlay::Marquee(r) => marquee_through(p, xf.quad(*r)),
             Overlay::Path { path, color, width, dashed } => {
                 let s = Stroke::new(*width, c32(*color));
                 if *dashed {
@@ -3394,7 +3428,13 @@ fn draw_overlays(p: &egui::Painter, xf: &Xf, overlays: &[Overlay], t: &Tokens, l
                 }
             }
             Overlay::Line { a, b, color, dashed } => {
-                let s = Stroke::new(1.0, c32(*color));
+                // Varos Lite: Direct Selection and Anchor Point emit each direction line
+                // immediately before its handle. Leave guides and text threads alone.
+                let s = if edits_anchors && !*dashed && matches!(overlays.peek(), Some(Overlay::Handle { p, .. }) if p == b) {
+                    look.direction_stroke(c32(*color))
+                } else {
+                    Stroke::new(1.0, c32(*color))
+                };
                 let (a, b) = (xf.to_screen(*a), xf.to_screen(*b));
                 if *dashed {
                     p.extend(Shape::dashed_line(&[a, b], s, 4.0, 3.0));
@@ -3402,7 +3442,10 @@ fn draw_overlays(p: &egui::Painter, xf: &Xf, overlays: &[Overlay], t: &Tokens, l
                     p.line_segment([a, b], s);
                 }
             }
-            Overlay::Anchor { p: pt, color, filled, size } => anchor_square(p, xf.to_screen(*pt), c32(*color), *filled, *size),
+            Overlay::Anchor { p: pt, color, filled, size } => {
+                let size = if edits_anchors { *size + look.grow } else { *size };
+                anchor_square(p, xf.to_screen(*pt), c32(*color), *filled, size);
+            }
             Overlay::CurvePoint { p: pt, color, filled, size } => curve_point(p, xf.to_screen(*pt), c32(*color), *filled, *size + look.grow),
             Overlay::Handle { p: pt, color } => look.draw(p, xf.to_screen(*pt), c32(*color)),
             Overlay::Label { p: pt, text, color } => {
@@ -4863,7 +4906,9 @@ mod tests {
         let (old, themed) = (vec2(4.0, 2.0), vec2(6.0, 2.0));
         let (editor_old, editor_themed) = (editor_inset(old), editor_inset(themed));
         let (plain_old, plain_themed) = (plain_inset(old), plain_inset(themed));
-        assert!((plain_themed.x - plain_old.x).abs() > 1.0, "the probe field follows the padding: {plain_old:?} → {plain_themed:?}");
+        // Varos Lite: every field has the one field's room, whatever the buttons'.
+        let follows = !crate::varos::lite::ENABLED;
+        assert_eq!((plain_themed.x - plain_old.x).abs() > 1.0, follows, "the probe field follows the padding: {plain_old:?} → {plain_themed:?}");
         assert!((editor_themed - editor_old).length() < 0.01, "the artboard name moves with the button padding: {editor_old:?} → {editor_themed:?}");
     }
 
@@ -6526,11 +6571,47 @@ mod tests {
             v.dedup();
             v
         };
-        let small = sizes(&mut app);
-        assert!(small.contains(&4.0) && small.contains(&6.0), "anchors 4, handles 6 by default: {small:?}");
-        app.session.execute("prefs.set", &json!({"key": "anchorSize", "value": 7})).unwrap();
-        let big = sizes(&mut app);
-        assert!(big.contains(&8.0) && big.contains(&10.0) && !big.contains(&4.0), "4 points bigger at 7: {big:?}");
+        let cases = if crate::varos::lite::ENABLED {
+            [(1, 4.0, 6.0), (3, 7.0, 9.0), (7, 13.0, 15.0)]
+        } else {
+            [(1, 2.0, 4.0), (3, 4.0, 6.0), (7, 8.0, 10.0)]
+        };
+        for (size, anchor, handle) in cases {
+            app.session.execute("prefs.set", &json!({"key": "anchorSize", "value": size})).unwrap();
+            let drawn = sizes(&mut app);
+            assert!(drawn.contains(&anchor) && drawn.contains(&handle), "size {size}: {drawn:?}");
+        }
+    }
+
+    #[test]
+    fn pen_and_direct_selection_scale_anchor_squares_handle_dots_and_lines() {
+        let mut app = VectorcraftApp::new(Session::new(), Default::default());
+        app.ui.task_bar = false;
+        app.run("file.new", json!({"width": 400, "height": 300})).unwrap();
+        app.run("shape.ellipse", json!({"x": 100, "y": 100, "width": 100, "height": 100})).unwrap();
+        let st = app.session.active().unwrap();
+        let color = c32(st.doc.layer_color(st.selection.objects[0]));
+        let ctx = egui::Context::default();
+
+        for tool in ["pen", "directSelection"] {
+            app.select_tool(tool);
+            let cases = if crate::varos::lite::ENABLED {
+                [(1, 4.0, 2.5, 0.875), (3, 7.0, 4.0, 1.25), (7, 13.0, 7.0, 2.0)]
+            } else {
+                [(1, 3.0, 1.75, 0.75), (3, 5.0, 2.75, 1.0), (7, 9.0, 4.75, 1.5)]
+            };
+            for (size, side, radius, width) in cases {
+                app.run("prefs.set", json!({"key": "anchorSize", "value": size})).unwrap();
+                let drawn = shapes(&mut app, &ctx);
+                let anchors = drawn.iter().filter(|s| matches!(s, Shape::Rect(r) if r.fill == color && r.rect.width() == side)).count();
+                let dots = drawn.iter().filter(|s| matches!(s, Shape::Circle(c) if c.fill == color && c.radius == radius)).count();
+                let line = Stroke::new(width, color);
+                let lines = drawn.iter().filter(|s| matches!(s, Shape::LineSegment { stroke, .. } if *stroke == line)).count();
+                // Lite draws the ellipse's centre square at the same size as its four anchors.
+                let squares = if crate::varos::lite::ENABLED { 5 } else { 4 };
+                assert_eq!((anchors, dots, lines), (squares, 8, 8), "{tool} at size {size}");
+            }
+        }
     }
 
     #[test]
@@ -6807,7 +6888,7 @@ mod tests {
         assert_eq!(
             shapes(&mut app, &ctx)
                 .iter()
-                .filter(|s| matches!(s, Shape::Circle(c) if c.radius == 5.0 && points.iter().any(|p| p.distance(c.center) < 0.01)))
+                .filter(|s| matches!(s, Shape::Circle(c) if c.radius == if crate::varos::lite::ENABLED { 7.0 } else { 5.0 } && points.iter().any(|p| p.distance(c.center) < 0.01)))
                 .count(),
             5,
             "point markers respect Anchor Size"
@@ -6840,11 +6921,12 @@ mod tests {
                 .collect()
         };
         select(&mut app, json!([[0, 0]]));
-        assert_eq!(dots(&mut app), [(2.75, false); 2], "solid by default");
+        let radius = if crate::varos::lite::ENABLED { 4.0 } else { 2.75 };
+        assert_eq!(dots(&mut app), [(radius, false); 2], "solid by default");
         app.session.execute("prefs.set", &json!({"key": "handleStyle", "value": "hollow"})).unwrap();
-        assert_eq!(dots(&mut app), [(2.75, true); 2]);
+        assert_eq!(dots(&mut app), [(radius, true); 2]);
         app.session.execute("prefs.set", &json!({"key": "handleStyle", "value": "large"})).unwrap();
-        assert_eq!(dots(&mut app), [(4.25, false); 2]);
+        assert_eq!(dots(&mut app), [(radius + 1.5, false); 2]);
         select(&mut app, json!([[0, 0], [0, 1]]));
         assert_eq!(dots(&mut app).len(), 4, "both anchors' handles");
         app.session.execute("prefs.set", &json!({"key": "showHandlesMultipleAnchors", "value": false})).unwrap();
@@ -7037,7 +7119,8 @@ mod tests {
         app.session.execute("shape.rectangle", &json!({"x": 100, "y": 100, "width": 100, "height": 100})).unwrap();
         let ctx = egui::Context::default();
         let widgets = |app: &mut VectorcraftApp| {
-            shapes(app, &ctx).iter().filter(|s| matches!(s, Shape::Circle(c) if c.radius == 3.0 && c.fill == Color32::WHITE)).count()
+            let radius = if crate::varos::lite::ENABLED { 4.5 } else { 3.0 };
+            shapes(app, &ctx).iter().filter(|s| matches!(s, Shape::Circle(c) if c.radius == radius && c.fill == Color32::WHITE)).count()
         };
         assert_eq!(widgets(&mut app), 4);
         app.session.execute("prefs.set", &json!({"key": "hideCornerWidgetAbove", "value": 80})).unwrap();
@@ -7220,7 +7303,8 @@ mod tests {
         app.session.execute("shape.star", &json!({"cx": 200, "cy": 150, "radius1": 80, "radius2": 40})).unwrap();
         let ctx = egui::Context::default();
         let widgets = |app: &mut VectorcraftApp| {
-            shapes(app, &ctx).iter().filter(|s| matches!(s, Shape::Circle(c) if c.radius == 3.0 && c.fill == Color32::WHITE)).count()
+            let radius = if crate::varos::lite::ENABLED { 4.5 } else { 3.0 };
+            shapes(app, &ctx).iter().filter(|s| matches!(s, Shape::Circle(c) if c.radius == radius && c.fill == Color32::WHITE)).count()
         };
         app.select_tool("selection");
         assert_eq!(widgets(&mut app), 0);
@@ -7902,17 +7986,20 @@ mod tests {
         frame(&mut app, &ctx, vec![Event::PointerMoved(to)]);
         let xf = Xf::new(rect, app.view().unwrap());
         let want = xf.quad(Rect::from_points(xf.to_doc(from), xf.to_doc(to)));
-        let drawn: Vec<Vec<Pos2>> = shapes(&mut app, &ctx)
+        let color = Tokens::get(&ctx).selection;
+        let drawn: Vec<_> = shapes(&mut app, &ctx)
             .into_iter()
             .filter_map(|s| match s {
-                Shape::Path(p) if p.stroke.color == egui::epaint::ColorMode::Solid(Color32::from_white_alpha(230)) => Some(p.points),
+                Shape::Path(p) if p.fill == color.gamma_multiply(0.12) => Some(p),
                 _ => None,
             })
             .collect();
-        let [line] = &drawn[..] else { panic!("one marquee: {drawn:?}") };
-        assert_eq!(line.len(), 5, "closed: {line:?}");
-        assert!(line.iter().zip(&want).all(|(a, b)| a.distance(*b) < 0.5), "{line:?} is not {want:?}");
-        assert_eq!(line[4], line[0]);
+        let [path] = &drawn[..] else { panic!("one marquee: {drawn:?}") };
+        assert!(path.closed);
+        assert_eq!(path.stroke.width, 1.0);
+        assert_eq!(path.stroke.color, egui::epaint::ColorMode::Solid(color));
+        assert_eq!(path.points.len(), 4);
+        assert!(path.points.iter().zip(&want).all(|(a, b)| a.distance(*b) < 0.5), "{path:?} is not {want:?}");
     }
 
     /// User Interface › Large Tabs (#394): the document tabs are taller, so the canvas starts lower.

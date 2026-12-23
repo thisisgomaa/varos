@@ -117,6 +117,8 @@ mod tests_paintchips;
 #[cfg(test)]
 mod tests_pastechords;
 #[cfg(test)]
+mod tests_pasteimage_key;
+#[cfg(test)]
 mod tests_pathtype;
 #[cfg(test)]
 mod tests_pdfoutput;
@@ -509,6 +511,7 @@ pub struct VectorcraftApp {
     frame_rate: frame_rate::FrameRate,
     /// Canvas rect of the last frame (screen points), for control-channel coordinate mapping.
     pub canvas_rect: Option<egui::Rect>,
+    lite_notice: varos::theme::lite_appearance::Notice,
     /// Hover position in document coordinates.
     pub hover_doc: Option<vectorcraft_geom::Point>,
     /// System clipboard: SVG to publish next frame, the last SVG we published (so pasting it back
@@ -835,6 +838,7 @@ impl VectorcraftApp {
             updates_rt: Default::default(),
             frame_rate: Default::default(),
             canvas_rect: None,
+            lite_notice: Default::default(),
             hover_doc: None,
             custom_titlebar: false,
             last_window_title: String::new(),
@@ -1014,6 +1018,7 @@ impl VectorcraftApp {
 
     pub fn view_info(&self) -> ViewInfo {
         ViewInfo {
+            lite_handles: canvas::lite_handles(&self.session.prefs), // Varos Lite
             zoom: self.view().map(|v| v.zoom).unwrap_or(1.0),
             outline: self.ui.view.outline,
             smart_guides: self.ui.view.smart_guides,
@@ -1659,6 +1664,12 @@ impl VectorcraftApp {
     /// Show a transient status message.
     pub fn status(&mut self, s: impl Into<String>) {
         self.ui.status = s.into();
+        if varos::lite::ENABLED {
+            self.lite_notice.report(&self.ui.status);
+            if let Some(ctx) = &self.ui_ctx {
+                ctx.request_repaint();
+            }
+        }
     }
 
     fn drain_inbox(&mut self) {
@@ -2230,8 +2241,8 @@ impl VectorcraftApp {
         // The menu bar does nothing while a file dialog is open (`native_menu`): a key that raced it
         // going inert is dropped.
         if !keys.is_empty() && !self.file_dialog_open() {
-            let events: Vec<egui::Event> = keys.into_iter().flat_map(|k| native_menu::key_events(k, || self.system_clipboard_text())).collect();
-            raw.events.splice(0..0, events);
+            // Varos: keep native canvas paste chords intact through command dispatch.
+            native_menu::feed_keys(self, ctx, raw, keys);
         }
         for e in &raw.events {
             match e {
@@ -2317,8 +2328,8 @@ impl VectorcraftApp {
     /// The canvas panel's body: the document tabs, the canvas and the isolation bar over it.
     pub(crate) fn canvas_area(&mut self, ui: &mut egui::Ui) {
         let t = theme::Tokens::get(ui.ctx());
-        ui.painter().rect_filled(ui.max_rect(), 0.0, t.pasteboard);
-        if self.ui.screen_mode < 3 && !varos::home::is_home(self) && !varos::shell::enabled(self) {
+        ui.painter().rect_filled(if varos::lite::ENABLED { ui.available_rect_before_wrap() } else { ui.max_rect() }, 0.0, t.pasteboard);
+        if !varos::lite::ENABLED && self.ui.screen_mode < 3 && !varos::home::is_home(self) && !varos::shell::enabled(self) {
             varos::profile::measure("doc_tabs", || chrome::doc_tabs(self, ui)); // Varos: Home has no document tabs
         }
         varos::profile::measure("canvas", || canvas::show(self, ui));
@@ -2376,43 +2387,48 @@ impl VectorcraftApp {
         tools_float::track(self, &ctx);
         // A selection move released over a panel ends before any panel sees the release (#2826).
         canvas::release_over_panel(self, &ctx);
-        let t = theme::Tokens::get(&ctx);
-        let on_home = varos::home::is_home(self); // Varos: Home shows only title bar + welcome content.
-        if !on_home && self.ui.screen_mode < 2 {
-            varos::profile::measure("app_bar", || chrome::app_bar(self, ui));
-            if !on_home && self.ui.control_bar && !varos::shell::enabled(self) {
-                varos::profile::measure("control_bar", || chrome::control_bar(self, ui));
+        // Varos Lite: preserve the native editor's input, dialogs, IME and automation.
+        if varos::lite::ENABLED {
+            varos::lite::frame(self, ui);
+        } else {
+            let t = theme::Tokens::get(&ctx);
+            let on_home = varos::home::is_home(self); // Varos: Home shows only title bar + welcome content.
+            if !on_home && self.ui.screen_mode < 2 {
+                varos::profile::measure("app_bar", || chrome::app_bar(self, ui));
+                if !on_home && self.ui.control_bar && !varos::shell::enabled(self) {
+                    varos::profile::measure("control_bar", || chrome::control_bar(self, ui));
+                }
             }
-        }
-        let on_home = varos::home::is_home(self); // Varos: the app-bar Home button can switch surfaces this frame
-        if !on_home && self.ui.status_bar && self.ui.screen_mode < 3 {
-            varos::profile::measure("status_bar", || chrome::status_bar(self, ui));
-            varos::profile::measure("hint_bar", || chrome::hint_bar(self, ui));
-        } else {
-            // Keeps the previous frame's value valid for menus drawn above, before the bars.
-            widgets::set_menu_floor(&ctx, ctx.content_rect().bottom());
-        }
-        if !on_home && self.ui.toolbar && self.ui.screen_mode < 3 {
-            varos::profile::measure("toolbar", || toolbar::show(self, ui));
-        }
-        varos::profile::measure("library.tidy", || panels::library_panel::tidy(self));
-        // Varos: the unified panel workspace decides its presenter once per frame.
-        let panels = varos::panel_system::presenter::sync(self, &ctx, on_home);
-        if panels == varos::panel_system::Presenter::Home {
-            varos::panel_system::home_frame(self, ui);
-        } else if panels == varos::panel_system::Presenter::Workspace {
-            varos::panel_system::frame(self, ui);
-        } else if varos::shell::enabled(self) {
-            // Varos: Preferences › Varos shell (new): the central region is the Varos shell's boxes.
-            varos::shell::frame(self, ui);
-        } else {
-            // The canvas and the panels: one docking layout. Tab hides the panels but not the canvas.
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE.fill(t.pasteboard))
-                .show(ui, |ui| varos::profile::measure("dock", || panel_docking::show(self, ui)));
-            // Varos: icon panels open as Varos-drawn cards in the window; they belong to the document.
-            if !on_home {
-                varos::profile::measure("dock.cards", || varos::panel_stack::frame(self, &ctx));
+            let on_home = varos::home::is_home(self); // Varos: the app-bar Home button can switch surfaces this frame
+            if !on_home && self.ui.status_bar && self.ui.screen_mode < 3 {
+                varos::profile::measure("status_bar", || chrome::status_bar(self, ui));
+                varos::profile::measure("hint_bar", || chrome::hint_bar(self, ui));
+            } else {
+                // Keeps the previous frame's value valid for menus drawn above, before the bars.
+                widgets::set_menu_floor(&ctx, ctx.content_rect().bottom());
+            }
+            if !on_home && self.ui.toolbar && self.ui.screen_mode < 3 {
+                varos::profile::measure("toolbar", || toolbar::show(self, ui));
+            }
+            varos::profile::measure("library.tidy", || panels::library_panel::tidy(self));
+            // Varos: the unified panel workspace decides its presenter once per frame.
+            let panels = varos::panel_system::presenter::sync(self, &ctx, on_home);
+            if panels == varos::panel_system::Presenter::Home {
+                varos::panel_system::home_frame(self, ui);
+            } else if panels == varos::panel_system::Presenter::Workspace {
+                varos::panel_system::frame(self, ui);
+            } else if varos::shell::enabled(self) {
+                // Varos: Preferences › Varos shell (new): the central region is the Varos shell's boxes.
+                varos::shell::frame(self, ui);
+            } else {
+                // The canvas and the panels: one docking layout. Tab hides the panels but not the canvas.
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE.fill(t.pasteboard))
+                    .show(ui, |ui| varos::profile::measure("dock", || panel_docking::show(self, ui)));
+                // Varos: icon panels open as Varos-drawn cards in the window; they belong to the document.
+                if !on_home {
+                    varos::profile::measure("dock.cards", || varos::panel_stack::frame(self, &ctx));
+                }
             }
         }
         varos::picker::popover(self, &ctx);
@@ -2420,6 +2436,15 @@ impl VectorcraftApp {
         updates_ui::show(self, &ctx);
         varos::profile::measure("export_progress", || export_progress::show(self, &ctx));
         plugin_runs::show(self, &ctx);
+        if varos::lite::ENABLED {
+            // The blocking dialog already reports file errors. Drop the toast
+            // rather than replaying the same failure after the dialog closes.
+            if dialogs::blocks_workspace(self) {
+                self.lite_notice = Default::default();
+            } else {
+                self.lite_notice.show(&ctx, self.canvas_rect);
+            }
+        }
         varos::profile::measure("palette", || palette::show(self, &ctx));
         if self.custom_titlebar {
             titlebar::resize_zones(ui);

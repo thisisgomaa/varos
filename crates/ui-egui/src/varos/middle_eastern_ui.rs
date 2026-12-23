@@ -118,7 +118,7 @@ pub(crate) struct Rows {
 
 /// Height of a row; of its controls; corner radius of a control.
 const ROW: f32 = crate::varos::theme_components::FOUNDATION.control_height;
-const FIELD: f32 = crate::varos::theme_components::FOUNDATION.compact_field_height;
+const FIELD: f32 = if crate::varos::lite::ENABLED { ROW } else { crate::varos::theme_components::FOUNDATION.compact_field_height };
 const RADIUS: u8 = crate::varos::theme_components::FOUNDATION.control_radius;
 
 /// The Middle Eastern groups folded, kept with the UI state (`ui.json`) as the other panel choices
@@ -370,7 +370,8 @@ pub(crate) fn number_field(ui: &mut Ui, id: &str, tip: &str, value: Option<f64>,
     ui.ctx().accesskit_node_builder(focus_id, |node| node.set_label(tip));
     // Its tool tip: a hover-only area on top of the text field, which takes no clicks.
     ui.interact(rect, ui.scope_id().with((id, "tip")), Sense::hover()).on_hover_text(tip).on_disabled_hover_text(tip);
-    if value.is_none() && !ui.memory(|m| m.has_focus(focus_id)) {
+    // Lite's fields say it themselves.
+    if !crate::varos::lite::ENABLED && value.is_none() && !ui.memory(|m| m.has_focus(focus_id)) {
         let ink = if ui.is_enabled() { t.text } else { t.text_disabled };
         ui.painter().text(
             rect.right_center() - vec2(6.0, 0.0),
@@ -657,8 +658,8 @@ fn digits_dropdown(ui: &mut Ui, current: Option<Digits>, out: &mut Vec<Drawn>) -
     p.rect(
         rect,
         RADIUS,
-        if resp.hovered() { t.hover } else { t.button },
-        Stroke::new(1.0, if open { t.accent } else { t.border }),
+        if resp.hovered() { t.hover } else { field_fill(&t) },
+        Stroke::new(1.0, if open { crate::varos::lite::field::focus(&t) } else { field_line(&t) }),
         StrokeKind::Inside,
     );
     let (glyphs, name) = now.map_or(("–", ""), |c| (c.2, c.1));
@@ -835,6 +836,14 @@ pub(crate) fn escape_popover(app: &mut VectorcraftApp, ctx: &egui::Context) -> b
     true
 }
 
+/// The surface and hairline of this file's dropdowns: Lite's are its fields'.
+fn field_fill(t: &Tokens) -> Color32 {
+    if crate::varos::lite::ENABLED { t.input } else { t.button }
+}
+fn field_line(t: &Tokens) -> Color32 {
+    if crate::varos::lite::ENABLED { t.input_border } else { t.border }
+}
+
 /// Shared widgets now resolve their corners from the foundation before painting.
 /// Keep this adapter transparent so callers retain their existing input and focus ownership.
 fn control_corners<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -850,8 +859,8 @@ fn colour_well(app: &mut VectorcraftApp, ui: &mut Ui, shown: &Color, mixed: bool
     let open_id = resp.id.with("popover");
     let open = ui.ctx().data(|d| d.get_temp::<u64>(open_id)).is_some_and(|f| f + 1 >= ui.ctx().cumulative_frame_nr());
     let p = ui.painter();
-    let border = if open { t.accent } else { t.border };
-    p.rect(rect, RADIUS, if resp.hovered() && ui.is_enabled() { t.hover } else { t.button }, Stroke::new(1.0, border), StrokeKind::Inside);
+    let border = if open { crate::varos::lite::field::focus(&t) } else { field_line(&t) };
+    p.rect(rect, RADIUS, if resp.hovered() && ui.is_enabled() { t.hover } else { field_fill(&t) }, Stroke::new(1.0, border), StrokeKind::Inside);
     let chip = Rect::from_min_size(pos2(rect.left() + 3.0, rect.center().y - 7.0), Vec2::splat(14.0));
     if mixed {
         p.rect(chip, RADIUS, t.hover, Stroke::new(1.0, Color32::from_white_alpha(31)), StrokeKind::Inside);

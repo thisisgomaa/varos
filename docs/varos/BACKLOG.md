@@ -216,7 +216,7 @@ implementation, Color acceptance or visual acceptance claimed.
    gates; owner accepts each piece separately.
 8. **[done, owner to look] Bridge without pairing + agent presence over upstream's MCP.** Any
    same-user agent reads, edits and saves with no approval prompt; agent edits show on the canvas in
-   orange. Merged as `31de359c` after two security reviews (STATE "Agent-native layer").
+   violet (orange until 2026-12-23). Merged as `31de359c` after two security reviews (STATE "Agent-native layer").
    *Acceptance:* an external agent edits an open document with no prompt, the owner sees it happen,
    undo reverts it.
 9. **Upstream merge routine.** Last base: `1cdc9873` (2026-10-26); the next merge is the staged

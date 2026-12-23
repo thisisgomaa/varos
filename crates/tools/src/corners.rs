@@ -206,13 +206,13 @@ fn angle_in(xf: Affine, c: &Corner) -> f64 {
 
 /// Is `p` over a corner widget the active tool would drag (Direct Selection: `any_path`)?
 pub fn over_widget(cx: &ToolContext, p: Point, any_path: bool) -> bool {
-    CornerWidgets::for_tool(cx, any_path).and_then(|w| w.hit(p, cx.tol(5.0))).is_some()
+    CornerWidgets::for_tool(cx, any_path).and_then(|w| w.hit(p, cx.corner_widget_tol())).is_some()
 }
 
 /// A double-click on a corner widget opens the Corners dialog for the shown corners of its path.
 pub fn double_click(cx: &ToolContext, p: Point, any_path: bool) -> Option<Action> {
     let w = CornerWidgets::for_tool(cx, any_path)?;
-    let (i, _) = w.hit(p, cx.tol(5.0))?;
+    let (i, _) = w.hit(p, cx.corner_widget_tol())?;
     let path = w.paths.get(i)?;
     Some(Action::Dialog(DIALOG.into(), json!({ "id": path.id.0, "corners": path.corners() })))
 }
@@ -268,7 +268,7 @@ impl CornerDrag {
     /// `any_path`).
     pub fn hit(cx: &ToolContext, ev: &PointerEvent, any_path: bool) -> Option<Self> {
         let (widgets, p) = (CornerWidgets::for_tool(cx, any_path)?, ev.pos);
-        let widget = widgets.hit(p, cx.tol(5.0))?;
+        let widget = widgets.hit(p, cx.corner_widget_tol())?;
         let radius = widgets.widget(widget.0, widget.1)?.radius;
         let click = any_path
             .then(|| {

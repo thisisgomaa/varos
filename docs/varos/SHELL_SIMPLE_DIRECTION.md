@@ -41,8 +41,8 @@ in NEW_SHELL_PLAN.md "Look round"; their items 1–2 and 5 (tool columns) still 
 
 ## Colour round (owner decision 2026-10-28; brief `docs/varos/lanes/brief-colours.md`)
 Supersedes "the Varos warm-black ramp (`#141313` base)" in decision 3: neutrals are Figma UI3 dark/light
-exactly; azure `#0C8CE9` only for selection / focus / active / drop preview; agent orange `#F29A3E`
-(was `#C76A20`); no shadows. The roles live in `crates/ui-egui/src/varos/theme.rs` (`DARK`, `LIGHT`);
+exactly; azure `#0C8CE9` only for selection / focus / active / drop preview; agent violet `#A855F7`
+(orange `#F29A3E` until 2026-12-23, `#C76A20` before); no shadows. The roles live in `crates/ui-egui/src/varos/theme.rs` (`DARK`, `LIGHT`);
 `tokens_for` maps them onto the unchanged `Tokens` names:
 
 | `Tokens` field | role | Dark | Light |

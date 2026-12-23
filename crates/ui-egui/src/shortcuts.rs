@@ -185,6 +185,7 @@ fn drop_typing_presses(i: &mut egui::InputState) {
 /// Keyboard pastes of something other than text. egui swallows a paste chord's key press and
 /// sends a Paste event only when the clipboard holds text, so a paste key released without its
 /// press (or a Paste event) reported was a paste of a bitmap or a PDF.
+/// Varos: native menu pastes are explicit and never need a synthetic release.
 #[derive(Clone, Default)]
 pub(crate) struct PasteChord {
     /// Paste keys whose press was reported (typed, not pasting).
@@ -529,6 +530,8 @@ pub fn handle(app: &mut VectorcraftApp, ctx: &egui::Context) {
     if !crate::take_frame_once(&mut app.shortcuts_frames, frame) {
         return;
     }
+    // Varos: take these once, even when a dialog or gesture owns this frame.
+    let native_pastes = app.services.native_menu.as_mut().map(|menu| std::mem::take(&mut menu.canvas_pastes)).unwrap_or_default();
     // Varos: a document-tab reorder or a panel-layout gesture owns the keys until it ends.
     if crate::varos::keys::gestures(app, ctx) {
         return;
@@ -577,6 +580,10 @@ pub fn handle(app: &mut VectorcraftApp, ctx: &egui::Context) {
     if crate::varos::picker::escape(app, ctx) {
         return;
     }
+    // Varos Lite: Escape closes Lite's open menu, Panels list, tool flyout or Preferences, nothing else.
+    if crate::varos::lite::escape(app, ctx) {
+        return;
+    }
     if !app.session.tool_composing() {
         crate::varos::shell::strip::escape(app, ctx);
     }
@@ -591,6 +598,11 @@ pub fn handle(app: &mut VectorcraftApp, ctx: &egui::Context) {
         crate::ime::controls_without_editor(app, ctx);
         presentation_keys(app, ctx, escape_pair);
         return;
+    }
+    // Varos: only actual text editors took a native text paste. A focused button or canvas
+    // must still run the same command as the context menu, with the modifiers AppKit saw.
+    for held in native_pastes {
+        crate::menus::invoke(app, paste_command(held), json!({}));
     }
     let typing = ctx.egui_wants_keyboard_input();
     // Escape closes Edit Toolbar's drawer first (egui drops a drag from it on Escape already).
@@ -855,7 +867,7 @@ pub fn handle(app: &mut VectorcraftApp, ctx: &egui::Context) {
             if r.is_ok()
                 && app.session.tool_id() == "artboard"
                 && let Some(i) = app.session.tool_options()["active"].as_u64().and_then(|i| usize::try_from(i).ok())
-                && app.session.active().is_some_and(|d| i < d.doc.artboards.len())
+                && app.session.active().is_some_and(|d| i < d.doc.artboards.len().max(1))
                 && let Some(v) = app.view_mut()
             {
                 v.artboard = i;

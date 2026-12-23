@@ -171,3 +171,17 @@ pub(super) fn chips(ui: &mut Ui, origin: Pos2, st: &State, prefs: &Prefs, acts: 
         }
     }
 }
+
+pub(super) fn compact_rules(ui: &mut Ui, origin: Pos2, prefs: &mut Prefs) {
+    for (i, (rule, glyph)) in RULES.into_iter().enumerate() {
+        let r = Rect::from_min_size(origin + vec2(i as f32 * 26., 0.), vec2(24., 24.));
+        let resp = ui.interact(r, ui.scope_id().with(("lite-harmony-rule", i)), Sense::click());
+        let on = prefs.harmony == rule;
+        let name = tip(rule);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, name));
+        super::lite::paint_icon(ui, r, glyph, on, resp.hovered());
+        if resp.on_hover_text(name).clicked() {
+            prefs.harmony = rule;
+        }
+    }
+}

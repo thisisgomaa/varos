@@ -117,7 +117,7 @@ Where Varos is going, and how to help: [ROADMAP.md](ROADMAP.md).
 - **AI-native.** People and agents work on the same open file. Any agent running as the same user
   can read, edit and save through the MCP bridge (`vectorcraft-cli mcp` attaches to the Varos that
   is open), its edits are recorded in the history with who made them, and they appear on the canvas
-  in orange while a person's selection stays azure. Undo is the safety net; there are no approval
+  in violet while a person's selection stays azure. Undo is the safety net; there are no approval
   or Keychain prompts.
 - **Later: a community add-on library.** The WebAssembly plug-in API inherited from VectorCraft is
   the base; a shared, free library of add-ons is a goal, not something that exists yet.

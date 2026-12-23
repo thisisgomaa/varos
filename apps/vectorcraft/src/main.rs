@@ -129,10 +129,10 @@ impl eframe::App for App {
     }
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // Varos Lite: the 48 pt tab strip hosts the real AppKit window controls.
         #[cfg(target_os = "macos")]
         {
-            let bar = vectorcraft_ui_egui::chrome::app_bar_height(&self.app);
-            let inset = mac_window::center_buttons(frame, ui.ctx().zoom_factor(), bar);
+            let inset = mac_window::center_buttons(frame, ui.ctx().zoom_factor(), 48.0);
             self.app.titlebar_inset = inset.unwrap_or(mac_window::DEFAULT_INSET);
         }
         file_access::unconfined(|| self.app.ui(ui));
@@ -789,11 +789,11 @@ fn native_options(custom_titlebar: bool) -> eframe::NativeOptions {
             .with_min_inner_size(window::MIN_SIZE)
             .with_drag_and_drop(true)
             .with_decorations(!custom_titlebar)
-            .with_fullsize_content_view(true)
+            .with_fullsize_content_view(true) // Varos Lite: integrated native controls.
             .with_titlebar_shown(false)
             .with_title_shown(false)
             .with_icon(app_icon())
-            .with_app_id("ai.storyteller.vectorcraft"),
+            .with_app_id("com.varos.app"),
         #[cfg(feature = "windows7")]
         renderer: eframe::Renderer::Glow,
         ..Default::default()
@@ -1060,6 +1060,12 @@ fn main() -> std::process::ExitCode {
                 // The profiles loaded before come back before the preferences name any of them.
                 prefs_dir::attach_profile_store(&mut session);
                 prefs_dir::attach_plugin_store(&mut session);
+                // Varos: Lite's layout and Home's pictures are kept next to the preferences too.
+                if prefs_enabled()
+                    && let Some(dir) = prefs_path().and_then(|p| Some(p.parent()?.to_path_buf()))
+                {
+                    vectorcraft_ui_egui::varos::data_dir::set(dir);
+                }
                 let mut app = VectorcraftApp::new(session, services(cc.winit_window().cloned(), cc.egui_ctx.clone()));
                 // Varos: no update check against upstream VectorCraft releases (ADR-0007: updates are
                 // visible and user-controlled; the fork has no release channel yet).
@@ -1271,10 +1277,11 @@ mod tests {
     fn unreadable_saved_docking_keeps_preferences_and_every_workspace() {
         use serde_json::json;
         let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
-        // This regression exercises legacy craft-ui docking data. Varos starts with its own
-        // shell now, whose float command deliberately does not populate docking_hidden.
+        // This regression exercises legacy craft-ui docking data, which `ui.json` still holds. The
+        // Varos shell and Lite answer `window.panel.float` themselves and leave docking_hidden
+        // alone; `ui.dock` with that shell off still reaches craft-ui.
         app.ui.varos_shell.enabled = false;
-        app.run("window.panel.float", json!({"panel":"layers"})).unwrap();
+        app.run("ui.dock", json!({"operation":"float", "panel":"layers", "rect":[80, 80, 300, 400]})).unwrap();
         app.ui.toolbar = false;
         app.ui.engine_prefs = json!({"interfaceLanguage":"fr", "uiBrightness":"light"});
         app.ui.custom_workspaces =
@@ -1310,6 +1317,13 @@ mod tests {
                 assert_eq!(serde_json::to_value(&loaded.custom_workspaces[1]).unwrap(), original["custom_workspaces"][1]);
                 assert_eq!(loaded.workspace_changes.len(), 1, "a remembered layout is recovered, not the whole file lost");
                 assert!(loaded.workspace_changes[0].docking.is_none());
+                // The app then runs with them, and its next save writes them all again.
+                let mut next = VectorcraftApp::new(vectorcraft_engine::Session::new(), Default::default());
+                next.ui = loaded.clone().sanitized();
+                let saved = decode_saved_prefs(&prefs_bytes(&next).unwrap()).unwrap();
+                assert!(!saved.toolbar);
+                assert_eq!(serde_json::to_value(&saved.custom_workspaces).unwrap(), serde_json::to_value(&loaded.custom_workspaces).unwrap());
+                assert_eq!(serde_json::to_value(&saved.workspace_changes).unwrap(), serde_json::to_value(&loaded.workspace_changes).unwrap());
             }
         }
         let roundtrip = decode_saved_prefs(&serde_json::to_vec(&original).unwrap()).unwrap();

@@ -12,7 +12,7 @@
 //! - what the request changed is diffed from the document before and after and logged by revision
 //!   ([`varos_agents::Activity`]); while an agent is around, the person's own changes are logged too
 //!   ([`observe`]), so `describe since` sees every revision;
-//! - the on-canvas presence (orange artboard outline, objects appearing one by one) is derived from
+//! - the on-canvas presence (violet artboard outline, objects appearing one by one) is derived from
 //!   the same diff: the agent sends nothing for it and spends no tokens;
 //! - requests that came through Varos' agents port are held to the mistake guards on the files
 //!   they write ([`guard`] on the parameters, then [`Pending`]'s write guard at every file the
@@ -271,12 +271,12 @@ pub(crate) fn history_labels(app: &VectorcraftApp, history: &vectorcraft_engine:
     std::iter::once(None).chain(history.undo.iter().map(label)).chain(history.redo.iter().rev().map(label)).collect()
 }
 
-/// The icon colour of a History row: orange for an agent's step.
+/// The icon colour of a History row: violet for an agent's step.
 pub(crate) fn history_icon(agent: Option<&Option<String>>, color: Color32) -> Color32 {
     if matches!(agent, Some(Some(_))) { AGENT } else { color }
 }
 
-/// An agent's name at the right end of its History row, in orange.
+/// An agent's name at the right end of its History row, in violet.
 pub(crate) fn paint_history_agent(ui: &egui::Ui, row: egui::Rect, agent: Option<&Option<String>>) {
     if let Some(Some(label)) = agent {
         ui.painter().text(
@@ -314,7 +314,8 @@ pub(crate) fn paint(app: &mut VectorcraftApp, painter: &egui::Painter, xf: &Xf) 
         }
         // Name chips above the top-right corner, stacked upward; the artboard's own name stays
         // readable at the top left.
-        let mut top = r.top() - AGENT_LABEL_GAP;
+        // Lite writes the artboard's size at its top right: the chips start above it.
+        let mut top = r.top() - AGENT_LABEL_GAP - if crate::varos::lite::ENABLED { 20.0 } else { 0.0 };
         for label in &page.labels {
             let galley = painter.layout_no_wrap(label.clone(), egui::FontId::proportional(AGENT_LABEL_TEXT), t.text);
             let size = egui::vec2(galley.size().x + AGENT_LABEL_PAD * 2.0, AGENT_LABEL_H);

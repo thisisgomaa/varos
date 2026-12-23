@@ -92,7 +92,7 @@ fn quick_button(ui: &mut Ui, key: &str, label: &str, selected: bool) -> egui::Re
     let color = if selected { t.text_strong } else { t.icon };
     let glyph = rect.shrink(6.0);
     match key {
-        "grid" => icons::paint(ui, "layout-grid", glyph, color),
+        "grid" => icons::paint(ui, if crate::varos::lite::ENABLED { "lite-grid-lines" } else { "layout-grid" }, glyph, color),
         "menu" => icons::paint(ui, "menu", glyph, color),
         "pixel" => {
             // Original pixel-grid symbol: a selected pixel surrounded by eight cells.

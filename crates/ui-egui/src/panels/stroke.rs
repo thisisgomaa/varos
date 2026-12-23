@@ -116,10 +116,10 @@ fn set(app: &mut VectorcraftApp, p: Value) {
 }
 
 /// A mixed selection starts a new shared pattern instead of copying one object's hidden tail.
-fn set_dash_fields(app: &mut VectorcraftApp, fields: &[Option<f64>; 6], previous: &[f64], mixed: bool) {
+fn dash_params(fields: &[Option<f64>; 6], previous: &[f64], mixed: bool) -> Value {
     let previous = if mixed { &[][..] } else { previous };
     // The command keeps each stroke's dash offset and alignment.
-    set(app, json!({"dash": edited_dash_pattern(fields, previous)}));
+    json!({"dash": edited_dash_pattern(fields, previous)})
 }
 
 /// The weight the Stroke panel, Control bar and Properties panel show: blank where the selected
@@ -148,12 +148,36 @@ pub(crate) fn link(app: &mut VectorcraftApp, ui: &mut Ui, label: &str) {
 }
 
 pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
+    show_options(app, ui, None);
+}
+
+/// Varos Lite: the Properties popup edits its own row, including while Type has a caret.
+pub(crate) fn show_item(app: &mut VectorcraftApp, ui: &mut Ui, node: vectorcraft_doc::NodeId, item: usize, layer: &StrokeLayer) {
+    show_options(app, ui, Some((node, item, layer)));
+}
+
+fn show_options(app: &mut VectorcraftApp, ui: &mut Ui, target: Option<(vectorcraft_doc::NodeId, usize, &StrokeLayer)>) {
     let t = Tokens::get(ui.ctx());
-    let st = current_stroke(app);
+    let st = target.map_or_else(|| current_stroke(app), |(_, _, layer)| Some(layer.clone()));
     let mixed = stroke_mixed(app, ui.ctx());
+    let mixed = if target.is_some() { StrokeMixed { can_align: mixed.can_align, ..Default::default() } } else { mixed };
     let unit = app.session.stroke_unit();
     let weight = shown_weight(app, st.as_ref(), &mixed);
-    let hidden: bool = pstate(ui.ctx(), "stroke-hide-options");
+    let hidden = target.is_none() && pstate::<bool>(ui.ctx(), "stroke-hide-options");
+    let edit_item = |app: &mut VectorcraftApp, command: &str, mut params: Value| {
+        if let Some((id, item, _)) = target {
+            params["id"] = json!(id.0);
+            params["item"] = json!(item);
+        }
+        app.run(command, params).ok();
+    };
+    let set = |app: &mut VectorcraftApp, params: Value| {
+        if target.is_some() {
+            edit_item(app, "stroke.set", params);
+        } else {
+            self::set(app, params);
+        }
+    };
     let shell = ui.stack().iter().any(|s| s.tags().contains("shell-panel"));
     if shell {
         ui.spacing_mut().item_spacing.x = 3.0;
@@ -168,7 +192,9 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     };
     ui.horizontal(|ui| {
         row_label(ui, tl!("Weight:"));
-        weight_field(app, ui, "stroke-weight", weight, 120.0);
+        if let Some(w) = widgets::spin_field_named(ui, "stroke-weight", Some(tl!("Weight:")), weight, unit, 120.0, 1.0, 0.0, &weight_presets(unit)) {
+            set(app, json!({"weight": w}));
+        }
     });
     if hidden {
         return;
@@ -203,9 +229,15 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         widgets::dim_label(ui, tl!("Limit:"));
         let lim = st.as_ref().map(|s| s.miter_limit).unwrap_or(10.0);
         if !matches!(join, Some(LineJoin::Round | LineJoin::Bevel)) {
-            if let Some(v) =
-                widgets::range_field(ui, "stroke-limit", (!mixed.miter_limit).then_some(lim), 1.0..=500.0, " x", 0, if shell { 34.0 } else { 50.0 })
-            {
+            if let Some(v) = widgets::range_field(
+                ui,
+                "stroke-limit",
+                (!mixed.miter_limit).then_some(lim),
+                1.0..=500.0,
+                " x",
+                0,
+                if shell && !crate::varos::lite::ENABLED { 34.0 } else { 50.0 },
+            ) {
                 set(app, json!({"miterLimit": v}));
             }
         } else {
@@ -267,7 +299,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
             }
         }
         if changed && dash.is_some() {
-            set_dash_fields(app, &nf, &pattern, mixed.dash);
+            set(app, dash_params(&nf, &pattern, mixed.dash));
         }
     });
     ui.horizontal(|ui| {
@@ -289,7 +321,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
             set(app, json!({"endArrow": a.map(|a| format!("{a:?}"))}));
         }
         if widgets::icon_button_enabled(ui, "arrow-left-right", tl!("Swap start and end arrowheads"), false, st.is_some(), 22.0).clicked() {
-            app.run("stroke.setAdvanced", json!({"swapArrows": true})).ok();
+            edit_item(app, "stroke.setAdvanced", json!({"swapArrows": true}));
         }
     });
     let scale = st.as_ref().map(|s| s.arrow_scale).unwrap_or((100.0, 100.0));
@@ -313,7 +345,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
             set_pstate(ui.ctx(), "arrow-scale-link", !linked);
         }
         if let Some((a, b)) = ns {
-            app.run("stroke.setAdvanced", json!({"arrowScale": [a, b]})).ok();
+            edit_item(app, "stroke.setAdvanced", json!({"arrowScale": [a, b]}));
         }
     });
     ui.horizontal(|ui| {
@@ -335,10 +367,10 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         // Lucide names these icons for their mirror line: the vertical-line icon flips the
         // profile along the path, while the horizontal-line icon flips it across the path.
         if widgets::icon_button_enabled(ui, "flip-vertical-2", tl!("Flip Along"), false, can_flip, 22.0).clicked() {
-            app.run("stroke.setAdvanced", json!({"flipProfile": "along"})).ok();
+            edit_item(app, "stroke.setAdvanced", json!({"flipProfile": "along"}));
         }
         if widgets::icon_button_enabled(ui, "flip-horizontal-2", tl!("Flip Across"), false, can_flip, 22.0).clicked() {
-            app.run("stroke.setAdvanced", json!({"flipProfile": "across"})).ok();
+            edit_item(app, "stroke.setAdvanced", json!({"flipProfile": "across"}));
         }
     });
 }
@@ -378,11 +410,22 @@ fn arrow_dropdown(ui: &mut Ui, id: &str, cur: Option<Arrowhead>, start: bool) ->
     let t = Tokens::get(ui.ctx());
     let (r, resp) =
         ui.allocate_exact_size(vec2(if ui.stack().iter().any(|s| s.tags().contains("shell-panel")) { 56.0 } else { 64.0 }, 24.0), Sense::click());
-    ui.painter().rect_filled(r, VAROS_UI.control_radius, t.input);
-    ui.painter().rect_stroke(r, VAROS_UI.control_radius, Stroke::new(1.0, if resp.hovered() { t.text } else { t.input_border }), StrokeKind::Inside);
-    let body = Rect::from_min_max(r.min + vec2(3.0, 0.0), pos2(r.right() - 16.0, r.bottom()));
-    paint_arrow(ui, body, cur, start, t.text_strong);
-    icons::paint(ui, "chevron-down", Rect::from_center_size(pos2(r.right() - 8.0, r.center().y), vec2(10.0, 10.0)), t.icon);
+    // Varos Lite: the one field box.
+    if crate::varos::lite::ENABLED {
+        let open = egui::Popup::is_id_open(ui.ctx(), egui::Id::unique(("arrow-pop", id)));
+        paint_arrow(ui, crate::varos::lite::field::dropdown_box(ui, r, open || resp.has_focus()), cur, start, t.text_strong);
+    } else {
+        ui.painter().rect_filled(r, VAROS_UI.control_radius, t.input);
+        ui.painter().rect_stroke(
+            r,
+            VAROS_UI.control_radius,
+            Stroke::new(1.0, if resp.hovered() { t.text } else { t.input_border }),
+            StrokeKind::Inside,
+        );
+        let body = Rect::from_min_max(r.min + vec2(3.0, 0.0), pos2(r.right() - 16.0, r.bottom()));
+        paint_arrow(ui, body, cur, start, t.text_strong);
+        icons::paint(ui, "chevron-down", Rect::from_center_size(pos2(r.right() - 8.0, r.center().y), vec2(10.0, 10.0)), t.icon);
+    }
     let resp = resp.on_hover_text(if start { tl!("Start arrowhead") } else { tl!("End arrowhead") });
     let mut out = None;
     egui::Popup::menu(&resp).id(egui::Id::unique(("arrow-pop", id))).show(|ui| {
@@ -447,13 +490,27 @@ pub fn paint_profile(ui: &Ui, r: Rect, points: Option<&[(f64, f64, f64)]>, color
 /// id or name picked.
 pub(crate) fn profile_dropdown(app: &VectorcraftApp, ui: &mut Ui, cur: Option<&WidthProfile>) -> Option<String> {
     let t = Tokens::get(ui.ctx());
-    let (r, resp) =
-        ui.allocate_exact_size(vec2(if ui.stack().iter().any(|s| s.tags().contains("shell-panel")) { 84.0 } else { 100.0 }, 24.0), Sense::click());
-    ui.painter().rect_filled(r, VAROS_UI.control_radius, t.input);
-    ui.painter().rect_stroke(r, VAROS_UI.control_radius, Stroke::new(1.0, if resp.hovered() { t.text } else { t.input_border }), StrokeKind::Inside);
-    let body = Rect::from_min_max(r.min + vec2(6.0, 5.0), pos2(r.right() - 20.0, r.bottom() - 5.0));
-    paint_profile(ui, body, cur.and_then(|p| silhouette(&p.points)), t.text_strong);
-    icons::paint(ui, "chevron-down", Rect::from_center_size(pos2(r.right() - 9.0, r.center().y), vec2(10.0, 10.0)), t.icon);
+    let width = if ui.stack().iter().any(|s| s.tags().contains("shell-panel")) { 84.0 } else { 100.0 };
+    // Varos Lite: narrower in its Control bar.
+    let width = if crate::varos::lite::control_bar::inside(ui) { crate::varos::lite::control_bar::PROFILE_W } else { width };
+    let (r, resp) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
+    // Varos Lite: the one field box.
+    if crate::varos::lite::ENABLED {
+        let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+        let body = crate::varos::lite::field::dropdown_box(ui, r, open || resp.has_focus()).shrink2(vec2(0.0, 5.0));
+        paint_profile(ui, body, cur.and_then(|p| silhouette(&p.points)), t.text_strong);
+    } else {
+        ui.painter().rect_filled(r, VAROS_UI.control_radius, t.input);
+        ui.painter().rect_stroke(
+            r,
+            VAROS_UI.control_radius,
+            Stroke::new(1.0, if resp.hovered() { t.text } else { t.input_border }),
+            StrokeKind::Inside,
+        );
+        let body = Rect::from_min_max(r.min + vec2(6.0, 5.0), pos2(r.right() - 20.0, r.bottom() - 5.0));
+        paint_profile(ui, body, cur.and_then(|p| silhouette(&p.points)), t.text_strong);
+        icons::paint(ui, "chevron-down", Rect::from_center_size(pos2(r.right() - 9.0, r.center().y), vec2(10.0, 10.0)), t.icon);
+    }
     let resp = resp.on_hover_text(tl!("Variable Width Profile"));
     let mut out = None;
     egui::Popup::menu(&resp).show(|ui| {
@@ -583,7 +640,7 @@ mod tests {
         let dash = before.dash.as_ref().unwrap();
         let mut fields = dash_fields(&dash.pattern);
         fields[5] = Some(10.0);
-        set_dash_fields(&mut app, &fields, &dash.pattern, false);
+        set(&mut app, dash_params(&fields, &dash.pattern, false));
         let after = current_stroke(&app).unwrap();
         let mut expected = before.clone();
         expected.dash.as_mut().unwrap().pattern[5] = 10.0;
@@ -615,7 +672,7 @@ mod tests {
             assert_eq!(app.session.active().unwrap().doc.node(*id).unwrap().appearance.stroke(), Some(expected));
         }
         let fields = [Some(4.0), None, None, None, None, None];
-        set_dash_fields(&mut app, &fields, &before[0].dash.as_ref().unwrap().pattern, true);
+        set(&mut app, dash_params(&fields, &before[0].dash.as_ref().unwrap().pattern, true));
         for (id, original) in ids.iter().zip(&before) {
             let st = app.session.active().unwrap().doc.node(*id).unwrap().appearance.stroke().unwrap();
             let mut expected = original.clone();

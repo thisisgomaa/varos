@@ -56,6 +56,29 @@ impl File {
     }
 }
 
+/// A recent file for Varos Lite's Home, its cached picture decoded.
+pub(crate) struct Listed {
+    pub found: bool,
+    pub modified: Option<SystemTime>,
+    pub image: Option<egui::ColorImage>,
+}
+/// Reads `paths` one by one as it is iterated, on any thread: their dates and cached pictures. It
+/// renders none: opening or saving a file does ([`cache_document`]).
+pub(crate) fn list_recent(paths: Vec<String>) -> impl Iterator<Item = Listed> + Send {
+    // Where the pictures are, found on the caller's thread.
+    let root = cache_root();
+    paths.into_iter().map(move |path| {
+        let path = PathBuf::from(path);
+        let meta = std::fs::metadata(&path).ok();
+        let png = root.as_ref().and_then(|root| cached_in(root, &path)).map(|(png, _)| png);
+        let image = png.and_then(|png| image::ImageReader::open(png).ok()?.decode().ok()).map(|image| {
+            let image = image.to_rgba8();
+            egui::ColorImage::from_rgba_unmultiplied([image.width() as usize, image.height() as usize], image.as_raw())
+        });
+        Listed { found: meta.is_some(), modified: meta.and_then(|m| m.modified().ok()), image }
+    })
+}
+
 pub(super) fn sort(files: &mut [File], order: Sort) {
     files.sort_by(|a, b| {
         let name = || a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.path.cmp(&b.path));
@@ -110,7 +133,7 @@ pub(super) fn local_hour() -> u32 {
     chrono::Local::now().hour()
 }
 
-pub(super) fn edited(modified: Option<SystemTime>, now: SystemTime) -> String {
+pub(crate) fn edited(modified: Option<SystemTime>, now: SystemTime) -> String {
     let Some(at) = modified else { return tl!("Modification date unavailable").into() };
     let age = now.duration_since(at).unwrap_or_default().as_secs();
     let (label, n) = if age < 60 {
@@ -137,7 +160,7 @@ pub(super) fn cache_root() -> Option<PathBuf> {
     }
     #[cfg(all(not(target_arch = "wasm32"), not(test)))]
     {
-        std::env::var_os("HOME").filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join("Library/Application Support/Varos/thumbs"))
+        crate::varos::data_dir::file("thumbs")
     }
 }
 

@@ -960,6 +960,11 @@ fn delete_selected(app: &mut VectorcraftApp, ui: &Ui, node: Option<&Node>, sel: 
 /// The fx menu (Appearance panel, Properties): effects grouped by their Effect-menu submenu;
 /// opens the effect dialog.
 pub(crate) fn fx_menu(app: &mut VectorcraftApp, ui: &mut Ui) {
+    fx_menu_at(app, ui, false);
+}
+
+/// Varos Lite: the Properties Effects section adds to the object even while a paint row is active.
+pub(crate) fn fx_menu_at(app: &mut VectorcraftApp, ui: &mut Ui, object: bool) {
     let mut groups: Vec<(String, Vec<(String, String)>)> = vec![];
     let plugins: Vec<_> = vectorcraft_effects::plugin_effects().into_iter().map(catalog_entry).collect();
     // Built-in effects in the UI language; a plug-in's by the name it gives.
@@ -976,7 +981,8 @@ pub(crate) fn fx_menu(app: &mut VectorcraftApp, ui: &mut Ui) {
             crate::widgets::menu_scroll(ui, |ui| {
                 for (id, label) in items {
                     if ui.button(format!("{label}…")).clicked() {
-                        app.run("effect.dialog", json!({"effect": id})).ok();
+                        let params = if object { json!({"effect": id, "item": null}) } else { json!({"effect": id}) };
+                        app.run("effect.dialog", params).ok();
                         ui.close();
                     }
                 }

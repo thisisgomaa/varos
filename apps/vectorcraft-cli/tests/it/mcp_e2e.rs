@@ -1,10 +1,12 @@
 //! End-to-end MCP over stdio against the built `vectorcraft-cli mcp --headless` binary.
 
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 
 use serde_json::{Value, json};
 use vectorcraft_testkit::raster::Image;
+
+use crate::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_vectorcraft-cli");
 

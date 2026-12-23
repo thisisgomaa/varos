@@ -11,8 +11,8 @@ use std::path::PathBuf;
 #[path = "home_data.rs"]
 mod data;
 pub use data::Preferences;
-pub(crate) use data::cache_document;
 use data::{File, Sort};
+pub(crate) use data::{Listed, cache_document, edited, list_recent};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Section {
@@ -778,7 +778,7 @@ fn tips(app: &mut VectorcraftApp, ui: &mut Ui) {
         for (title, detail) in [
             (tl!("Draw your first artboard"), tl!("Pick the Artboard tool, drag on the canvas or choose a preset size.")),
             (tl!("Write in Arabic"), tl!("The Type tool shapes Arabic natively; Kashida lives in the Character panel.")),
-            (tl!("Let an agent help"), tl!("Connect Claude or Codex through Bridge; their work shows in orange on the canvas.")),
+            (tl!("Let an agent help"), tl!("Connect Claude or Codex through Bridge; their work shows in violet on the canvas.")),
         ] {
             egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.border)).corner_radius(LOOK.box_radius).inner_margin(14.0).show(ui, |ui| {
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {

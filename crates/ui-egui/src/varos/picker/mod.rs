@@ -25,7 +25,9 @@ mod drawer;
 mod fields;
 mod harmony;
 mod icons;
+mod lite;
 mod sliders;
+mod square;
 mod wheel;
 
 pub use drawer::DrawerTab;
@@ -80,12 +82,12 @@ use crate::panels::color::Target;
 use crate::theme::Tokens;
 use crate::widgets::Live;
 
-/// The picker's width (Figma `Picker / Wheel`): the panel is this wide plus its margins.
-pub(crate) const W: f32 = 240.0;
-pub(crate) const HEADER_H: f32 = 32.0;
+/// Content width before panel margins. Lite gives the wheel and controls more room.
+pub(crate) const W: f32 = if crate::varos::lite::ENABLED { 312.0 } else { 240.0 };
+pub(crate) const HEADER_H: f32 = if crate::varos::lite::ENABLED { 36.0 } else { 32.0 };
 pub(crate) const PAD: f32 = 8.0;
-pub(crate) const TAB_W: f32 = 26.0;
-pub(crate) const TAB_H: f32 = crate::varos::theme_components::FOUNDATION.control_height;
+pub(crate) const TAB_W: f32 = if crate::varos::lite::ENABLED { 32.0 } else { 26.0 };
+pub(crate) const TAB_H: f32 = if crate::varos::lite::ENABLED { 28.0 } else { crate::varos::theme_components::FOUNDATION.control_height };
 pub(crate) const TAB_GAP: f32 = 4.0;
 const GLYPH: f32 = 16.0;
 /// Varos control corners.
@@ -101,6 +103,7 @@ pub(crate) const PANEL: &str = "color";
 pub enum Tab {
     #[default]
     Wheel,
+    Square,
     Sliders,
     Harmony,
     Gradient,
@@ -127,6 +130,44 @@ pub struct Prefs {
     /// Panel menu › Classic: upstream's sliders and spectrum instead of the picker.
     #[serde(default, deserialize_with = "lenient")]
     pub classic: bool,
+    // Transient command state. Neither the target nor a requested initial colour is a preference.
+    #[serde(skip)]
+    artboard: Option<Board>,
+    #[serde(skip)]
+    seed: Option<Color>,
+    #[serde(skip)]
+    indexed: Option<usize>,
+}
+
+/// Keep the same board through reordering. Never write through a stale index in a different document.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Board {
+    document: u64,
+    id: u32,
+}
+
+impl Board {
+    fn read(self, app: &VectorcraftApp) -> Option<(usize, Option<Color>)> {
+        let doc = app.session.active().filter(|doc| doc.uid == self.document)?;
+        let (index, board) = doc.doc.artboards.iter().enumerate().find(|(_, board)| board.id == self.id)?;
+        Some((index, board.color))
+    }
+
+    fn apply(self, app: &mut VectorcraftApp, color: Option<Color>, phase: Live) {
+        if let Some((index, _)) = self.read(app) {
+            // Match the dialog's paper-colour conversion, without changing an untouched board.
+            let color = color.map(|c| {
+                if matches!(c, Color::Rgb { .. }) && app.session.active().is_some_and(|doc| doc.doc.color_mode == vectorcraft_doc::ColorMode::Cmyk) {
+                    let [cy, m, y, k] = c.to_cmyk_managed(vectorcraft_color::cms::active().settings().intent);
+                    Color::cmyk(cy, m, y, k)
+                } else {
+                    c
+                }
+            });
+            let params = json!({"index": index, "color": color.as_ref().map(crate::panels::color_json)});
+            crate::panels::live_run(app, "Color", "artboard.setProps", params, phase);
+        }
+    }
 }
 
 /// Serde reader that turns a value of the wrong shape into the default instead of an error, so
@@ -189,6 +230,7 @@ pub(crate) struct State {
     start_alpha: f32,
     /// What the gesture began on: it previews and commits there whatever happens meanwhile (X).
     origin: Option<Origin>,
+    gesture_board: Option<Board>,
     pub(crate) wheel: wheel::Cache,
     pub(crate) tracks: sliders::Cache,
 }
@@ -210,6 +252,7 @@ impl Default for State {
             start_rgb: [1.0, 0.0, 0.0],
             start_alpha: 1.0,
             origin: None,
+            gesture_board: None,
             wheel: Default::default(),
             tracks: Default::default(),
         }
@@ -289,6 +332,7 @@ impl State {
 
 /// What the picker shows, read once per frame.
 pub(crate) struct View {
+    artboard: Option<Board>,
     target: Target,
     /// The colour edited: the active proxy's, or the selected stop's or point's.
     pub(crate) color: Option<Color>,
@@ -302,13 +346,39 @@ pub(crate) struct View {
 }
 
 impl View {
+    fn paint(&self) -> &Paint {
+        if self.fill_active { &self.paints.0 } else { &self.paints.1 }
+    }
+
     fn read(app: &VectorcraftApp, ctx: &egui::Context) -> Self {
+        if let Some(board) = app.ui.varos_picker.artboard {
+            let color = board.read(app).and_then(|(_, color)| color);
+            return Self {
+                artboard: Some(board),
+                target: Target::Paint(color, None),
+                color,
+                mixed: false,
+                fill_active: true,
+                paints: (color.map_or(Paint::None, Paint::solid), Paint::None),
+                mixed_pair: (false, false),
+                alpha: None,
+            };
+        }
         let mixed_pair = crate::panels::mixed_paints(app, ctx);
         let fill_active = app.session.fill_active;
         let mixed = if fill_active { mixed_pair.0 } else { mixed_pair.1 };
         let target = crate::panels::color::target_with(app, mixed);
         let color = target.color();
-        Self { target, color, mixed, fill_active, paints: crate::panels::current_paints(app), mixed_pair, alpha: read_alpha(app, fill_active) }
+        Self {
+            artboard: None,
+            target,
+            color,
+            mixed,
+            fill_active,
+            paints: crate::panels::current_paints(app),
+            mixed_pair,
+            alpha: read_alpha(app, fill_active),
+        }
     }
 }
 
@@ -331,6 +401,7 @@ pub(crate) enum Action {
     Eyedropper,
     Gradient,
     Solid,
+    RestoreSolid(Color),
 }
 
 fn state_id() -> egui::Id {
@@ -344,6 +415,11 @@ fn rect_id() -> egui::Id {
 /// The well-opened popover's layer.
 fn popover_id() -> egui::Id {
     egui::Id::unique("varos-picker-popover")
+}
+
+/// Picker A gives the shared fields and dropdowns the same corners as its own controls.
+pub(crate) fn compact_control_radius(ui: &Ui) -> Option<u8> {
+    (crate::varos::lite::ENABLED && ui.layer_id().id == popover_id()).then_some(lite::RADIUS)
 }
 
 /// The gesture state of the picker drawn in `ui`. The popover keeps its own: a docked Color panel
@@ -360,10 +436,11 @@ fn instances() -> [egui::Id; 2] {
 /// The picker's height for `prefs`.
 pub(crate) fn height(prefs: &Prefs) -> f32 {
     if prefs.tab == Tab::Gradient {
-        return HEADER_H + 420.0;
+        return HEADER_H + 420.0 + if crate::varos::lite::ENABLED { fields::ROW_H } else { 0.0 };
     }
     let body = match prefs.tab {
         Tab::Wheel => wheel::BODY_H,
+        Tab::Square => square::BODY_H,
         Tab::Sliders => sliders::body_height(prefs.mode),
         Tab::Harmony => wheel::BODY_H + harmony::extra_height(prefs.harmony),
         Tab::Gradient => 420.0,
@@ -374,44 +451,73 @@ pub(crate) fn height(prefs: &Prefs) -> f32 {
 /// A stop's nested colour editor keeps the parent gradient mode, and edits only that stop.
 pub(crate) fn show_stop(app: &mut VectorcraftApp, ui: &mut Ui) {
     let parent_mode = app.ui.varos_picker.tab;
+    let board = app.ui.varos_picker.artboard.take();
+    let seed = app.ui.varos_picker.seed.take();
     let key = egui::Id::unique("varos-picker-stop-mode");
     app.ui.varos_picker.tab = ui.ctx().data(|d| d.get_temp::<Tab>(key)).filter(|t| *t != Tab::Gradient).unwrap_or_default();
     show(app, ui);
     ui.ctx().data_mut(|d| d.insert_temp(key, app.ui.varos_picker.tab));
     app.ui.varos_picker.tab = parent_mode;
+    app.ui.varos_picker.artboard = board;
+    app.ui.varos_picker.seed = seed;
 }
 
 /// The wheel picker's body: the wells' popover and a gradient stop's editor
 /// ([`crate::varos::color_panel::stop_editor`]).
 pub(crate) fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
+    // The standalone panel and the nested gradient-stop editor keep their existing layout.
+    draw(app, ui);
+}
+
+fn draw(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
     let ctx = ui.ctx().clone();
     let sid = instance_id(ui);
     let mut st = ctx.data_mut(|d| d.remove_temp::<State>(sid)).unwrap_or_default();
     drawer::sync_recent(app);
-    let mut prefs = app.ui.varos_picker.clone();
     let v = View::read(app, &ctx);
+    let lite_popover = crate::varos::lite::ENABLED && ui.layer_id().id == popover_id();
     if st.gesture.is_none() {
+        // X and other external proxy changes follow the target buttons' opening rule.
+        if lite_popover && v.artboard.is_none() && st.seen.as_ref().is_some_and(|s| s.fill != v.fill_active) {
+            app.ui.varos_picker.tab = lite::initial_tab(app);
+        }
         st.follow(&v);
+        // A command's explicit colour is a starting point, never a write on open.
+        if let Some(seed) = app.ui.varos_picker.seed.take() {
+            st.adopt_rgb(seed.to_rgb());
+            st.held = Some(seed);
+            st.sent = Some(st.rgb());
+        }
     }
+    if lite_popover {
+        return lite::show(app, ui, sid, st, v);
+    }
+    let mut prefs = app.ui.varos_picker.clone();
     let mut acts = Vec::new();
     let tall = height(&prefs);
     let avail = ui.available_width().max(1.0);
-    // Always 240. A narrower host clips; scaling only the wheel used to spill the other rows,
+    // A narrower host clips; scaling only the wheel used to spill the other rows,
     // and scaling at all changed the classic Color panel. The shell uses the same size.
     let outer_w = if avail + 0.5 >= W { avail } else { W };
     let (outer, _) = ui.allocate_exact_size(vec2(outer_w, tall), Sense::hover());
     let origin = pos2(outer.left() + ((outer.width() - W) / 2.0).max(0.0).round(), outer.top());
+    let picker_rect = ctx.layer_transform_to_global(ui.layer_id()).unwrap_or_default() * Rect::from_min_size(origin, vec2(W, tall));
     header(
         ui,
         origin,
         &mut prefs,
+        &v,
         app.session.tool_id() == "eyedropper",
         app.ui.dialog.as_ref().is_some_and(|d| d.kind == "gradientStop"),
         &mut acts,
     );
+    let show_none = crate::varos::lite::ENABLED && app.ui.dialog.as_ref().is_none_or(|d| d.kind != "gradientStop");
     if prefs.tab == Tab::Gradient {
         if prefs != app.ui.varos_picker {
             app.ui.varos_picker = prefs;
+        }
+        if show_none {
+            fields::none(ui, origin + vec2(PAD, HEADER_H + 420.0 + fields::ROW_H / 2.0), &v, &mut acts);
         }
         settle(app, &ctx, &mut st, &v, acts);
         ui.scope_builder(
@@ -425,14 +531,18 @@ pub(crate) fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         );
         let frame_nr = ctx.cumulative_frame_nr();
         ctx.data_mut(|d| {
-            d.insert_temp(rect_id(), (Rect::from_min_size(origin, vec2(W, tall)), frame_nr));
+            d.insert_temp(rect_id(), (picker_rect, frame_nr));
             d.insert_temp(sid.with("drawn"), frame_nr);
             d.insert_temp(sid, st);
         });
-        return;
+        return false;
     }
     let mut y = origin.y + HEADER_H;
     let mut contents = |ui: &mut Ui| match prefs.tab {
+        Tab::Square => {
+            square::show(ui, pos2(origin.x, y), &mut st, &v);
+            y += square::BODY_H;
+        }
         Tab::Wheel => {
             wheel::show(ui, pos2(origin.x, y), &mut st, &v, &prefs, &mut acts);
             y += wheel::BODY_H;
@@ -456,13 +566,20 @@ pub(crate) fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     } else {
         contents(ui);
     }
-    fields::row(ui, pos2(origin.x, y), &mut st, &v, prefs.tab == Tab::Sliders, &mut acts);
+    if show_none {
+        fields::none(ui, pos2(origin.x + PAD, y + fields::ROW_H / 2.0), &v, &mut acts);
+    }
+    if prefs.tab == Tab::Square {
+        square::values(ui, pos2(origin.x, y), &mut st, &v, &mut acts);
+    } else {
+        fields::row(ui, pos2(origin.x, y), &mut st, &v, prefs.tab == Tab::Sliders, &mut acts);
+    }
     y += fields::ROW_H;
     drawer::show(app, ui, pos2(origin.x, y), &mut prefs, &mut acts);
     // Read before `data_mut`: the context's lock is not re-entrant.
     let frame_nr = ctx.cumulative_frame_nr();
     ctx.data_mut(|d| {
-        d.insert_temp(rect_id(), (Rect::from_min_size(origin, vec2(W, tall)), frame_nr));
+        d.insert_temp(rect_id(), (picker_rect, frame_nr));
         d.insert_temp(sid.with("drawn"), frame_nr);
     });
     if prefs != app.ui.varos_picker {
@@ -470,6 +587,7 @@ pub(crate) fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     }
     settle(app, &ctx, &mut st, &v, acts);
     ctx.data_mut(|d| d.insert_temp(sid, st));
+    false
 }
 
 /// The upstream swatch tiles' explicit, non-modal Gradient action.
@@ -492,18 +610,21 @@ pub(crate) fn open_gradient(app: &mut VectorcraftApp) {
 }
 
 /// Equal-sized mode icons and the eyedropper, without a title bar or close button.
-fn header(ui: &mut Ui, origin: Pos2, prefs: &mut Prefs, eyedropper: bool, stop_editor: bool, acts: &mut Vec<Action>) {
+fn header(ui: &mut Ui, origin: Pos2, prefs: &mut Prefs, v: &View, eyedropper: bool, stop_editor: bool, acts: &mut Vec<Action>) {
     let t = Tokens::get(ui.ctx());
+    let lite = crate::varos::lite::ENABLED;
     for (i, (tab, icon, tip)) in [
         (Tab::Wheel, "palette", tl!("Wheel")),
+        (Tab::Square, "square", tl!("Solid")),
         (Tab::Sliders, icons::SLIDERS, tl!("Sliders")),
         (Tab::Harmony, "dc-color-guide", tl!("Harmony")),
         (Tab::Gradient, "dc-gradient", tl!("Gradient")),
     ]
     .into_iter()
+    .filter(|(tab, _, _)| lite || *tab != Tab::Square)
     .enumerate()
     {
-        if stop_editor && tab == Tab::Gradient {
+        if (stop_editor || v.artboard.is_some()) && tab == Tab::Gradient {
             continue;
         }
         let r = Rect::from_min_size(origin + vec2(PAD + i as f32 * (TAB_W + TAB_GAP), (HEADER_H - TAB_H) / 2.0), vec2(TAB_W, TAB_H));
@@ -516,11 +637,13 @@ fn header(ui: &mut Ui, origin: Pos2, prefs: &mut Prefs, eyedropper: bool, stop_e
         }
     }
     let eye = Rect::from_min_size(origin + vec2(W - PAD - TAB_W, (HEADER_H - TAB_H) / 2.0), vec2(TAB_W, TAB_H));
-    let resp = ui.interact(eye, ui.scope_id().with(("varos-picker-header", "pipette")), Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!("Eyedropper Tool")));
-    tab_button(ui, &t, eye, "pipette", eyedropper, resp.hovered(), true);
-    if resp.on_hover_text(tl!("Eyedropper Tool")).clicked() {
-        acts.push(Action::Eyedropper);
+    if v.artboard.is_none() {
+        let resp = ui.interact(eye, ui.scope_id().with(("varos-picker-header", "pipette")), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!("Eyedropper Tool")));
+        tab_button(ui, &t, eye, "pipette", eyedropper, resp.hovered(), true);
+        if resp.on_hover_text(tl!("Eyedropper Tool")).clicked() {
+            acts.push(Action::Eyedropper);
+        }
     }
     ui.painter().hline(origin.x..=origin.x + W, origin.y + HEADER_H, Stroke::new(1.0, t.divider));
 }
@@ -561,18 +684,28 @@ pub(crate) fn control_corners<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) ->
 fn settle(app: &mut VectorcraftApp, ctx: &egui::Context, st: &mut State, v: &View, acts: Vec<Action>) {
     let _picker = PickerCmd::enter();
     for act in acts {
+        if let Some(board) = v.artboard {
+            match act {
+                Action::NoneTarget => board.apply(app, None, Live::Released),
+                Action::Set(c) | Action::SetWithAlpha(c, _) | Action::RestoreSolid(c) => set_color(app, st, v, c, true),
+                Action::Commit => set_color(app, st, v, st.out_color(), false),
+                // Artboard backgrounds have no gradient, stroke or opacity.
+                _ => {}
+            }
+            continue;
+        }
         match act {
             Action::Set(c) => set_color(app, st, v, c, true),
             Action::SetWithAlpha(c, a) => {
-                // The popover already has a group, and ending one here would close it, so Cancel
-                // would stop reverting. The docked panel has no group: colour and alpha are one step.
-                let open = app.ui.varos_picker_group;
-                if !open {
+                // Joining a caller's group is implicit. Only pair begin/end if this
+                // action owns the group: end also clears an explicit agent group.
+                let own_group = !app.ui.varos_picker_group && app.session.active().is_some() && app.session.undo_group_is_free();
+                if own_group {
                     app.session.begin_undo_group();
                 }
                 set_color(app, st, v, c, true);
                 set_alpha(app, st, v, a);
-                if !open {
+                if own_group {
                     app.session.end_undo_group(false);
                 }
             }
@@ -585,7 +718,13 @@ fn settle(app: &mut VectorcraftApp, ctx: &egui::Context, st: &mut State, v: &Vie
                 let _ = app.run("paint.toggleActive", json!({ "fill": fill }));
             }
             Action::Swap => {
-                let _ = app.run("paint.swap", json!({}));
+                let active_item = crate::varos::lite::ENABLED && app.ui.varos_picker_anchor.is_some() && app.session.appearance_item().is_some();
+                let params = if active_item { json!({ "activeItem": true }) } else { json!({}) };
+                if let Err(e) = app.run("paint.swap", params) {
+                    app.status(e);
+                } else if app.ui.varos_picker.indexed.is_some() {
+                    app.ui.varos_picker.indexed = app.session.appearance_item();
+                }
             }
             Action::Default => {
                 let _ = app.run("paint.default", json!({}));
@@ -598,7 +737,7 @@ fn settle(app: &mut VectorcraftApp, ctx: &egui::Context, st: &mut State, v: &Vie
                 // stored gestures, then seal our edits without dismissing the shell palette.
                 finish(app, st);
                 finish_pending(app, ctx);
-                if crate::varos::shell::enabled(app) {
+                if crate::varos::lite::ENABLED || crate::varos::shell::enabled(app) {
                     end_picker_group(app, false);
                 } else {
                     // The classic picker has a modal backdrop: dismiss it to permit sampling.
@@ -621,6 +760,13 @@ fn settle(app: &mut VectorcraftApp, ctx: &egui::Context, st: &mut State, v: &Vie
                     }
                 }
             }
+            Action::RestoreSolid(c) => {
+                finish(app, st);
+                let command = if v.fill_active { "paint.setFill" } else { "paint.setStroke" };
+                if let Err(e) = app.run(command, json!({ "color": crate::panels::color_json(&c), "keepModel": true })) {
+                    app.status(e);
+                }
+            }
             Action::Solid => {
                 finish(app, st);
                 if app.ui.dialog.as_ref().is_none_or(|d| d.kind != "gradientStop") && matches!(crate::panels::active_paint(app), Paint::Gradient(_)) {
@@ -636,6 +782,7 @@ fn settle(app: &mut VectorcraftApp, ctx: &egui::Context, st: &mut State, v: &Vie
     if st.gesture.is_some() && st.origin.is_none() {
         // The gesture's first frame: it keeps this target to its end.
         st.origin = Some(Origin { target: v.target.clone(), fill: v.fill_active });
+        st.gesture_board = v.artboard;
     }
     let Some(origin) = st.origin.clone() else { return };
     let colour_gesture = matches!(st.gesture, Some(Gesture::Ring | Gesture::Triangle | Gesture::Channel(_)));
@@ -647,10 +794,14 @@ fn settle(app: &mut VectorcraftApp, ctx: &egui::Context, st: &mut State, v: &Vie
             st.sent = Some(rgb);
             st.edited = true;
             let c = st.out_color();
-            on_origin(app, &origin, |app| crate::panels::color::apply(app, &origin.target, c, Live::Dragging, false));
+            if let Some(board) = st.gesture_board {
+                board.apply(app, Some(c), Live::Dragging);
+            } else {
+                on_proxy(app, origin.fill, |app| crate::panels::color::apply(app, &origin.target, c, Live::Dragging, false));
+            }
         }
     }
-    if std::mem::take(&mut st.alpha_change) && st.gesture == Some(Gesture::Alpha) {
+    if std::mem::take(&mut st.alpha_change) && st.gesture == Some(Gesture::Alpha) && st.gesture_board.is_none() {
         let a = st.hsva[3];
         if (st.alpha_sent.unwrap_or(st.start_alpha) - a).abs() > SAME {
             st.alpha_sent = Some(a);
@@ -672,22 +823,27 @@ fn finish(app: &mut VectorcraftApp, st: &mut State) {
             Gesture::Alpha => apply_alpha(app, origin.fill, st.hsva[3], Live::Released),
             _ => {
                 let c = st.out_color();
-                on_origin(app, &origin, |app| crate::panels::color::apply(app, &origin.target, c, Live::Released, false));
+                if let Some(board) = st.gesture_board {
+                    board.apply(app, Some(c), Live::Released);
+                } else {
+                    on_proxy(app, origin.fill, |app| crate::panels::color::apply(app, &origin.target, c, Live::Released, false));
+                }
             }
         }
     }
     st.gesture = None;
     st.edited = false;
     st.origin = None;
+    st.gesture_board = None;
     st.change = false;
     st.alpha_change = false;
 }
 
 /// Run `f` with the gesture's own proxy in front (the paint commands write the proxy in front),
 /// then put back the one the person brought forward meanwhile.
-fn on_origin(app: &mut VectorcraftApp, origin: &Origin, f: impl FnOnce(&mut VectorcraftApp)) {
+fn on_proxy(app: &mut VectorcraftApp, fill: bool, f: impl FnOnce(&mut VectorcraftApp)) {
     let now = app.session.fill_active;
-    app.session.fill_active = origin.fill;
+    app.session.fill_active = fill;
     f(app);
     app.session.fill_active = now;
 }
@@ -697,7 +853,9 @@ fn finish_pending(app: &mut VectorcraftApp, ctx: &egui::Context) {
     // `live_run` falls back to `app.run` when a gesture cannot begin. That runs on the way into
     // Cancel, and must not commit the group a moment before Cancel reverts it.
     let _picker = PickerCmd::enter();
-    if app.ui.varos_picker_anchor.is_some() && app.ui.varos_picker.tab == Tab::Gradient {
+    if app.ui.varos_picker_anchor.is_some()
+        && (app.ui.varos_picker.tab == Tab::Gradient || crate::varos::lite::ENABLED && matches!(crate::panels::active_paint(app), Paint::Gradient(_)))
+    {
         crate::panels::gradient::finish_picker_drag(app, ctx);
     }
     for sid in instances() {
@@ -727,7 +885,11 @@ fn set_color(app: &mut VectorcraftApp, st: &mut State, v: &View, c: Color, adopt
         return;
     }
     st.sent = Some(rgb);
-    crate::panels::color::apply(app, &v.target, c, Live::Released, false);
+    if let Some(board) = v.artboard {
+        board.apply(app, Some(c), Live::Released);
+    } else {
+        on_proxy(app, v.fill_active, |app| crate::panels::color::apply(app, &v.target, c, Live::Released, false));
+    }
 }
 
 /// Write alpha `a` as one step, unless it is the alpha there already.
@@ -795,14 +957,39 @@ fn apply_alpha(app: &mut VectorcraftApp, fill: bool, a: f32, phase: Live) {
     }
 }
 
+/// A UI command has no egui context. Resolve its point anchor on the next frame unless
+/// the calling chip supplies its own rectangle first.
+pub(crate) fn open_command(app: &mut VectorcraftApp, stroke: bool, artboard: Option<usize>, seed: Option<Color>) -> Result<(), String> {
+    if let Some(index) = artboard {
+        let doc = app.session.active().ok_or("no such artboard")?;
+        let board = doc.doc.artboards.get(index).ok_or("no such artboard")?;
+        app.ui.varos_picker.artboard = Some(Board { document: doc.uid, id: board.id });
+        app.ui.varos_picker.indexed = None;
+        app.ui.varos_picker.seed = Some(seed.or(board.color).unwrap_or(Color::WHITE));
+        app.ui.varos_picker_anchor = Some(Rect::ZERO);
+        if crate::varos::lite::ENABLED || app.ui.varos_picker.tab == Tab::Gradient {
+            app.ui.varos_picker.tab = Tab::Wheel;
+        }
+    } else {
+        open_for(app, stroke, Rect::ZERO);
+        app.ui.varos_picker.seed = seed;
+    }
+    Ok(())
+}
+
 /// Open a transient picker at a well, independently of the docked Color panel.
 pub(crate) fn open_for(app: &mut VectorcraftApp, stroke: bool, anchor: Rect) {
+    app.ui.varos_picker.artboard = None;
+    app.ui.varos_picker.seed = None;
+    app.ui.varos_picker.indexed = None;
     let _picker = PickerCmd::enter();
     if let Err(e) = app.run("paint.toggleActive", json!({"fill": !stroke})) {
         app.status(e);
     }
     app.ui.varos_picker_anchor = Some(anchor);
-    app.ui.varos_picker.tab = if matches!(crate::panels::active_paint(app), Paint::Gradient(_)) {
+    app.ui.varos_picker.tab = if crate::varos::lite::ENABLED {
+        lite::initial_tab(app)
+    } else if matches!(crate::panels::active_paint(app), Paint::Gradient(_)) {
         Tab::Gradient
     } else if app.ui.varos_picker.tab == Tab::Gradient {
         Tab::Wheel
@@ -811,17 +998,34 @@ pub(crate) fn open_for(app: &mut VectorcraftApp, stroke: bool, anchor: Rect) {
     };
 }
 
+/// A Properties paint well selects its exact stack row through the existing proxy commands.
+pub(crate) fn open_item(app: &mut VectorcraftApp, stroke: bool, index: usize, anchor: Rect) {
+    let _picker = PickerCmd::enter();
+    if let Err(e) = app.run("appearance.setActiveItem", json!({ "index": index })) {
+        app.status(e);
+        return;
+    }
+    open_for(app, stroke, anchor);
+    app.ui.varos_picker.indexed = Some(index);
+}
+
 /// Close the popover and the undo group it opened. The edits stay (one step). Every close path
 /// comes through here, so a leftover group cannot swallow later edits.
 pub(crate) fn close(app: &mut VectorcraftApp) {
     end_picker_group(app, false);
     app.ui.varos_picker_anchor = None;
+    app.ui.varos_picker.artboard = None;
+    app.ui.varos_picker.seed = None;
+    app.ui.varos_picker.indexed = None;
 }
 
 /// Close the popover and undo the group it opened.
 pub(crate) fn cancel(app: &mut VectorcraftApp) {
     end_picker_group(app, true);
     app.ui.varos_picker_anchor = None;
+    app.ui.varos_picker.artboard = None;
+    app.ui.varos_picker.seed = None;
+    app.ui.varos_picker.indexed = None;
 }
 
 fn end_picker_group(app: &mut VectorcraftApp, revert: bool) {
@@ -852,7 +1056,10 @@ const WELL_GAP: f32 = 12.0;
 /// The tallest the picker gets in any mode with `prefs`' drawer and slider settings: the popover is
 /// placed for it, so switching modes keeps the header where it opened.
 fn tallest(prefs: &Prefs) -> f32 {
-    [Tab::Wheel, Tab::Sliders, Tab::Harmony, Tab::Gradient].into_iter().map(|tab| height(&Prefs { tab, ..prefs.clone() })).fold(0.0, f32::max)
+    [Tab::Square, Tab::Wheel, Tab::Sliders, Tab::Harmony, Tab::Gradient]
+        .into_iter()
+        .map(|tab| height(&Prefs { tab, ..prefs.clone() }))
+        .fold(0.0, f32::max)
 }
 
 /// Render after the shell, before dialogs. The shell palette permits canvas interaction;
@@ -863,8 +1070,24 @@ pub(crate) fn popover(app: &mut VectorcraftApp, ctx: &egui::Context) {
         return;
     }
     let Some(anchor) = app.ui.varos_picker_anchor else { return };
+    if app.ui.varos_picker.artboard.is_some_and(|board| board.read(app).is_none())
+        || app.ui.varos_picker.indexed.is_some_and(|i| app.session.appearance_item() != Some(i))
+    {
+        finish_pending(app, ctx);
+        close(app);
+        return;
+    }
     let mut screen = ctx.content_rect();
-    let shell = crate::varos::shell::enabled(app);
+    let anchor = if anchor == Rect::ZERO {
+        let rect = Rect::from_center_size(ctx.pointer_hover_pos().unwrap_or(screen.center()), egui::Vec2::ZERO);
+        app.ui.varos_picker_anchor = Some(rect);
+        rect
+    } else {
+        anchor
+    };
+    // Lite owns its workspace regardless of the old shell preference. A modal backdrop
+    // would otherwise treat the opening dropdown release as an outside click.
+    let shell = crate::varos::lite::ENABLED || crate::varos::shell::enabled(app);
     let frame_nr = ctx.cumulative_frame_nr();
     // This frame's wells, bottom-most first (the order they are drawn in).
     let wells: Vec<(Rect, bool)> = ctx
@@ -877,7 +1100,8 @@ pub(crate) fn popover(app: &mut VectorcraftApp, ctx: &egui::Context) {
     // The tool strip is hidden, but a Properties or Control-bar chip that opened this popover
     // is still drawn. Close only when the anchor well itself was not registered this frame.
     let anchor_drawn = wells.iter().any(|(r, _)| r.expand(2.0).intersects(anchor.expand(2.0)));
-    if shell && (!app.ui.toolbar || app.ui.screen_mode >= 3) && !anchor_drawn {
+    let command_anchor = anchor.size() == egui::Vec2::ZERO || app.ui.varos_picker.artboard.is_some() || app.ui.varos_picker.indexed.is_some();
+    if shell && !command_anchor && (!app.ui.toolbar || app.ui.screen_mode >= 3) && !anchor_drawn {
         close(app);
         return;
     }
@@ -895,14 +1119,15 @@ pub(crate) fn popover(app: &mut VectorcraftApp, ctx: &egui::Context) {
             }
         }
     }
-    let buttons = if shell { 18.0 + ctx.global_style().spacing.item_spacing.y } else { 0.0 };
-    let content_h = height(&app.ui.varos_picker) + buttons;
-    let content_tall = tallest(&app.ui.varos_picker) + buttons;
+    let lite = crate::varos::lite::ENABLED;
+    let width = if lite { lite::W } else { W };
+    let title_h = 18.;
+    let buttons = if shell && !lite { title_h + ctx.global_style().spacing.item_spacing.y } else { 0.0 };
+    let content_h = if lite { lite::H } else { height(&app.ui.varos_picker) + buttons };
     let available_h = (screen.height() - if shell { 2.0 } else { 0.0 }).max(1.0);
-    // Full size whenever the window can hold it. Scroll only when the content is taller than the screen.
-    let scroll = content_tall > available_h;
-    let h = if scroll { available_h } else { content_h };
-    let tall = if scroll { available_h } else { content_tall };
+    let h = if lite { content_h } else { content_h.min(available_h) };
+    let tall = if lite { h } else { (tallest(&app.ui.varos_picker) + buttons).min(available_h) };
+    let scale = if lite { (screen.height() / (h + 2.0)).min(screen.width() / (width + 2.0)).clamp(0.01, 1.0) } else { 1.0 };
     // `begin_undo_group` does nothing when a group is already open, and ending one would also
     // clear an agent's `edit.undoGroup.begin`. Claim the group only when this call opens it.
     if shell && !app.ui.varos_picker_group && !app.session.in_interaction() && app.session.undo_group_is_free() {
@@ -915,17 +1140,26 @@ pub(crate) fn popover(app: &mut VectorcraftApp, ctx: &egui::Context) {
     // The well and its Fill/Stroke sibling (overlapping proxy squares, stacked or side-by-side
     // chips) stay uncovered, so the other well remains one click away.
     let pair = wells.iter().filter(|(r, _)| r.intersects(anchor.expand(WELL_GAP))).fold(anchor, |pair, (r, _)| pair.union(*r));
-    let (x, y) = if pair.bottom() + 4.0 + tall <= screen.bottom() {
+    let shown_width = (width + 2.) * scale;
+    let shown_height = (tall + 2.) * scale;
+    let (x, y) = if lite && let Some(canvas) = app.canvas_rect.filter(|c| pair.left() >= c.right() && c.width() >= shown_width + 8.) {
+        // A well in the inspector opens just inside the unobstructed canvas edge.
+        (canvas.right() - 8. - shown_width, pair.top() - 8.)
+    } else if lite && pair.left() - 8. - shown_width >= screen.left() && pair.center().x > screen.center().x {
+        (pair.left() - 8. - shown_width, pair.top() - 8.)
+    } else if lite && pair.right() + 8. + shown_width <= screen.right() && pair.center().x < screen.center().x {
+        (pair.right() + 8., pair.top() - 8.)
+    } else if pair.bottom() + 4.0 + tall <= screen.bottom() {
         // Below the wells.
         (pair.left(), pair.bottom() + 4.0)
     } else {
         // Beside them (right, else left) when the window has no room below.
-        let x = if pair.right() + 4.0 + W <= screen.right() { pair.right() + 4.0 } else { pair.left() - 4.0 - W };
+        let x = if pair.right() + 4.0 + width <= screen.right() { pair.right() + 4.0 } else { pair.left() - 4.0 - width };
         (x, pair.top().min(screen.bottom() - tall))
     };
-    let x = x.clamp(screen.left(), (screen.right() - W).max(screen.left()));
-    let y = y.min(screen.bottom() - h).max(screen.top());
-    let preferred = Rect::from_min_size(pos2(x, y), egui::vec2(W + 2.0, tall + 2.0));
+    let x = x.clamp(screen.left(), (screen.right() - if lite { shown_width } else { width }).max(screen.left()));
+    let y = y.min(screen.bottom() - if lite { shown_height } else { h }).max(screen.top());
+    let preferred = Rect::from_min_size(pos2(x, y), egui::vec2(shown_width, shown_height));
     // Try each obstacle edge, including combinations, so multiple floating strips stay clear.
     let mut xs = vec![x, screen.left(), (screen.right() - preferred.width()).max(screen.left())];
     let mut ys = vec![y, screen.top(), (screen.bottom() - preferred.height()).max(screen.top())];
@@ -947,28 +1181,38 @@ pub(crate) fn popover(app: &mut VectorcraftApp, ctx: &egui::Context) {
     };
     let id = popover_id();
     let position = if shell {
+        if lite {
+            ctx.data_mut(|d| {
+                if d.get_temp::<Rect>(id.with("anchor")) != Some(anchor) {
+                    d.remove::<Pos2>(id.with("position"));
+                    d.insert_temp(id.with("anchor"), anchor);
+                }
+            });
+        }
         let remembered = ctx.data(|d| d.get_temp::<Pos2>(id.with("position"))).unwrap_or(position);
         crate::varos::shell::floats::clamp_into(Rect::from_min_size(remembered, preferred.size()), screen).min
     } else {
         position
     };
     let area = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(position).movable(false).fade_in(false);
+    let transform = egui::emath::TSTransform::new(position.to_vec2() * (1.0 - scale), scale);
+    let area = if lite {
+        ctx.set_transform_layer(egui::LayerId::new(egui::Order::Foreground, id), transform);
+        area.constrain_to(transform.inverse() * screen).constrain(false)
+    } else {
+        area
+    };
     let t = Tokens::get(ctx);
-    let frame = if shell {
-        egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.border)).corner_radius(crate::varos::theme_components::FOUNDATION.box_radius)
+    let frame = if lite || shell {
+        let radius = if lite { lite::BOX_RADIUS } else { crate::varos::theme_components::FOUNDATION.box_radius };
+        egui::Frame::NONE.fill(t.panel).stroke(Stroke::new(1.0, t.border)).corner_radius(radius)
     } else {
         egui::Frame::NONE.fill(t.panel)
     };
     let mut decision: Option<bool> = None;
     let body = |app: &mut VectorcraftApp, ui: &mut Ui, decision: &mut Option<bool>| {
-        ui.set_width(W);
-        if shell {
-            // A scroll viewport otherwise inherits the Area's previous (possibly shorter)
-            // height and keeps clipping the palette even when the screen has enough room.
-            ui.set_height(h);
-            let (header, _) = ui.allocate_exact_size(vec2(W, 18.0), Sense::hover());
-            let close_rect = Rect::from_min_size(pos2(header.right() - 18.0, header.top()), vec2(18.0, 18.0));
-            let grip = Rect::from_min_max(header.min, pos2(close_rect.left(), header.bottom()));
+        ui.set_width(width);
+        let drag_header = |ui: &mut Ui, grip| {
             let drag = ui.interact(grip, id.with("move"), Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
             if drag.drag_started() {
                 ui.ctx().data_mut(|d| d.insert_temp(id.with("drag-origin"), position));
@@ -982,8 +1226,24 @@ pub(crate) fn popover(app: &mut VectorcraftApp, ctx: &egui::Context) {
                 .min;
                 ui.ctx().data_mut(|d| d.insert_temp(id.with("position"), moved));
             }
+        };
+        if lite {
+            ui.set_height(h);
+            let origin = ui.cursor().min;
+            drag_header(ui, Rect::from_min_size(origin + vec2(218., 0.), vec2(width - 286., lite::HEADER_H)));
+            if draw(app, ui) {
+                *decision = Some(true);
+            }
+            return;
+        }
+        if shell {
+            ui.set_height(h);
+            let (header, _) = ui.allocate_exact_size(vec2(W, title_h), Sense::hover());
+            let close_rect = Rect::from_center_size(header.right_center() - vec2(9., 0.), vec2(18.0, 18.0));
+            let grip = Rect::from_min_max(header.min, pos2(close_rect.left(), header.bottom()));
+            drag_header(ui, grip);
             ui.painter().text(
-                grip.left_center() + vec2(8.0, 0.0),
+                grip.left_center() + vec2(8., 0.0),
                 egui::Align2::LEFT_CENTER,
                 tl!("Color"),
                 egui::FontId::proportional(crate::varos::theme_components::FOUNDATION.control_font),
@@ -996,8 +1256,11 @@ pub(crate) fn popover(app: &mut VectorcraftApp, ctx: &egui::Context) {
                 *decision = Some(true);
             }
         }
-        let scroll_h = if scroll { (available_h - buttons).max(32.0) } else { content_h };
-        egui::ScrollArea::vertical().max_height(scroll_h).show(ui, |ui| show(app, ui));
+        if content_h > available_h {
+            egui::ScrollArea::vertical().max_height((available_h - buttons).max(32.0)).show(ui, |ui| show(app, ui));
+        } else {
+            show(app, ui);
+        }
     };
     if crate::dialogs::blocks_workspace(app) {
         // Under a modal application dialog (its own backdrop takes the clicks): shown, inert.
@@ -1027,9 +1290,10 @@ pub(crate) fn popover(app: &mut VectorcraftApp, ctx: &egui::Context) {
         return;
     }
     let click = ctx.input(|i| i.pointer.any_click().then(|| i.pointer.interact_pos()).flatten());
-    if !popup_open
+    if !lite
+        && !popup_open
         && !egui::Popup::is_any_open(ctx)
-        && let Some(p) = click.filter(|p| !response_rect.contains(*p))
+        && let Some(p) = click.filter(|p| !(transform * response_rect).contains(*p))
     {
         // The topmost well under the click (the one drawn last) is the one seen there.
         let well = wells.iter().rev().find(|(r, _)| r.contains(p)).copied();
@@ -1124,3 +1388,5 @@ pub(crate) fn hsv_c32(h: f32, s: f32, v: f32) -> Color32 {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, feature = "lite-tests"))]
+mod tests_lite_picker;

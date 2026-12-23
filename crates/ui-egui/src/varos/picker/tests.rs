@@ -29,7 +29,7 @@ fn fill_hex(app: &VectorcraftApp) -> String {
     crate::panels::current_paints(app).0.color().map(|c| c.to_hex()).unwrap_or_default()
 }
 
-/// One frame of the picker, 260 points wide, with `events`; returns the texts drawn and their
+/// One frame of the picker, with 10 pt margins, with `events`; returns the texts drawn and their
 /// centres.
 fn frame(ctx: &egui::Context, app: &mut VectorcraftApp, events: Vec<Event>) -> Vec<(String, Pos2)> {
     fn texts(s: &egui::Shape, out: &mut Vec<(String, Pos2)>) {
@@ -39,7 +39,7 @@ fn frame(ctx: &egui::Context, app: &mut VectorcraftApp, events: Vec<Event>) -> V
             _ => {}
         }
     }
-    let input = egui::RawInput { events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(260.0, 900.0))), ..Default::default() };
+    let input = egui::RawInput { events, screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(W + 20.0, 900.0))), ..Default::default() };
     let mut out = ctx.run_ui(input, |ui| {
         if app.ui.dialog.as_ref().is_some_and(|d| d.kind == "gradientStop") {
             show_stop(app, ui);
@@ -378,7 +378,7 @@ fn the_alpha_slider_sets_the_fills_opacity_in_one_step() {
             .widgets
             .layers()
             .flat_map(|(_, w)| w.iter())
-            .find(|w| w.rect.width() == 80.0 && (w.rect.center().y - y).abs() < 4.0)
+            .find(|w| w.rect.width() == fields::ALPHA_W && (w.rect.center().y - y).abs() < 4.0)
             .map(|w| w.rect)
     });
     let track = id.expect("the alpha slider");
@@ -410,10 +410,15 @@ fn the_cluster_focuses_swaps_and_sets_none() {
     assert!(app.session.fill_active, "the fill is focused");
     // Swap.
     let undo = undo_len(&app);
-    click(&ctx, &mut app, o + vec2(222.0, 204.0));
+    click(&ctx, &mut app, o + vec2(cluster::SWAP_POS[0], cluster::SWAP_POS[1]));
     assert_eq!((fill_hex(&app).as_str(), undo_len(&app)), ("#000000", undo + 1), "swapped");
     // None for the focused one.
-    click(&ctx, &mut app, o + vec2(182.0, 238.0));
+    let none = if crate::varos::lite::ENABLED {
+        picker_rect(&ctx).min + vec2(W - PAD - TAB_W - TAB_GAP - 34.0, HEADER_H / 2.0)
+    } else {
+        o + vec2(182.0, 238.0)
+    };
+    click(&ctx, &mut app, none);
     assert!(matches!(crate::panels::current_paints(&app).0, Paint::None));
 }
 
@@ -495,7 +500,7 @@ fn an_idle_picker_asks_for_no_repaint() {
 }
 
 #[test]
-fn the_picker_renders_every_tab_at_240_points_in_a_harness() {
+fn the_picker_renders_every_tab_at_its_configured_width_in_a_harness() {
     for (tab, drawer) in [(Tab::Wheel, false), (Tab::Sliders, true), (Tab::Harmony, false), (Tab::Harmony, true), (Tab::Gradient, false)] {
         let mut app = app();
         app.ui.varos_picker.tab = tab;
@@ -860,7 +865,7 @@ fn an_alpha_drag_previews_every_object_whatever_its_stack() {
                 .widgets
                 .layers()
                 .flat_map(|(_, w)| w.iter())
-                .find(|w| w.rect.width() == 80.0 && (w.rect.center().y - y).abs() < 4.0)
+                .find(|w| w.rect.width() == fields::ALPHA_W && (w.rect.center().y - y).abs() < 4.0)
                 .map(|w| w.rect)
         })
         .expect("the alpha slider");
@@ -924,7 +929,7 @@ fn gradient_mode_applies_edits_and_converts_back_with_one_step_each() {
     frame(&ctx, &mut app, vec![]);
     let r = picker_rect(&ctx);
     let before = undo_len(&app);
-    click(&ctx, &mut app, r.min + vec2(PAD + 3.0 * (TAB_W + TAB_GAP) + TAB_W / 2.0, HEADER_H / 2.0));
+    click(&ctx, &mut app, tab_pos(r, 3));
     assert_eq!(app.ui.varos_picker.tab, Tab::Gradient);
     let Paint::Gradient(g) = crate::panels::current_paints(&app).0 else { panic!("gradient") };
     assert_eq!(g.gradient.stops.len(), 2);
@@ -1237,7 +1242,7 @@ fn docked_color_body_stays_available_in_both_shells() {
     }
 }
 
-fn capture(app: &mut VectorcraftApp, width: u32, height: u32) -> Vec<u8> {
+fn capture(app: &mut VectorcraftApp, width: u32, height: u32, density: f32, open_picker: bool, presets: bool) -> Vec<u8> {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
     crate::theme::apply(&ctx, crate::theme::Brightness::Dark);
@@ -1246,28 +1251,37 @@ fn capture(app: &mut VectorcraftApp, width: u32, height: u32) -> Vec<u8> {
     app.canvas.worker_started = true;
     let mut textures = std::collections::HashMap::<egui::TextureId, egui::ColorImage>::new();
     let mut shot = None;
-    for frame in 0..6 {
-        let raw = egui::RawInput {
+    for frame in 0..if presets { 13 } else { 6 } {
+        let mut raw = egui::RawInput {
             time: Some(100.0 + 0.05 * frame as f64),
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width as f32, height as f32))),
             max_texture_side: Some(8192),
             ..Default::default()
         };
-        if frame == 3 {
+        raw.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().native_pixels_per_point = Some(density);
+        if frame == 3 && open_picker {
             let well = ctx
                 .data(|d| d.get_temp::<Vec<(Rect, bool, u64)>>(egui::Id::unique("picker-wells")))
-                .unwrap()
+                .unwrap_or_default()
                 .into_iter()
-                .filter(|(r, stroke, _)| !stroke && r.left() < 70.0)
-                .max_by(|a, b| a.0.top().total_cmp(&b.0.top()))
-                .unwrap()
-                .0;
+                .filter(|(r, stroke, _)| !stroke && (crate::varos::lite::ENABLED || r.left() < 70.0))
+                .max_by(|a, b| if crate::varos::lite::ENABLED { a.0.left().total_cmp(&b.0.left()) } else { a.0.top().total_cmp(&b.0.top()) })
+                .map(|(r, _, _)| r);
+            let well = if crate::varos::lite::ENABLED {
+                well.unwrap_or_else(|| Rect::from_min_size(pos2(width as f32 - 268.0, 242.0), vec2(16.0, 16.0)))
+            } else {
+                well.expect("classic toolbar fill well")
+            };
             open_for(app, false, well);
             if std::env::var_os("VAROS_PICKER_CAPTURE_GRADIENT").is_some() {
                 app.run("paint.editGradient", json!({"kind":"linear"})).unwrap();
                 app.run("gradient.selectStop", json!({"index":0})).unwrap();
                 app.ui.varos_picker.tab = Tab::Gradient;
             }
+        }
+        if presets && matches!(frame, 6 | 7) {
+            let at = picker_rect(&ctx).min + vec2(58., 66.);
+            raw.events = vec![Event::PointerMoved(at), button(at, frame == 6)];
         }
         app.begin_host_iteration();
         let mut out = ctx.run_ui(raw, |ui| {
@@ -1290,9 +1304,20 @@ fn capture(app: &mut VectorcraftApp, width: u32, height: u32) -> Vec<u8> {
             }
         }
         out.textures_delta.clear();
-        shot = Some(ctx.tessellate(out.shapes, out.pixels_per_point));
+        let mut meshes = ctx.tessellate(out.shapes, out.pixels_per_point);
+        let transform = egui::emath::TSTransform::from_scaling(density);
+        for primitive in &mut meshes {
+            primitive.clip_rect = transform * primitive.clip_rect;
+            if let egui::epaint::Primitive::Mesh(mesh) = &mut primitive.primitive {
+                mesh.transform(transform);
+            }
+        }
+        shot = Some(meshes);
     }
-    crate::varos::home::capture::raster(&shot.unwrap(), &textures, width, height)
+    if presets {
+        assert!(egui::Popup::is_any_open(&ctx), "the gradient presets menu is visible");
+    }
+    crate::varos::home::capture::raster(&shot.unwrap(), &textures, (width as f32 * density) as u32, (height as f32 * density) as u32)
 }
 
 #[test]
@@ -1301,8 +1326,56 @@ fn capture_picker_popover() {
     let path = std::env::var("VAROS_PICKER_CAPTURE").expect("VAROS_PICKER_CAPTURE");
     let mut app = app();
     let (width, height) = (1400, 1000);
-    let pixels = capture(&mut app, width, height);
+    let pixels = capture(&mut app, width, height, 1.0, true, false);
     image::save_buffer(&path, &pixels, width, height, image::ColorType::Rgba8).unwrap();
+}
+
+#[cfg(feature = "lite-tests")]
+#[test]
+#[ignore = "optional 2x software previews; set VAROS_LITE_DESIGN_PREVIEW_DIR"]
+fn capture_lite_design() {
+    let dir = std::path::PathBuf::from(std::env::var_os("VAROS_LITE_DESIGN_PREVIEW_DIR").unwrap());
+    let (width, height) = (1440, 900);
+    for (file, picker) in [("lite-picker-a.png", true), ("lite-properties.png", false)] {
+        let mut app = VectorcraftApp::new(Session::new(), Default::default());
+        app.run("file.new", json!({"width": 640, "height": 480})).unwrap();
+        app.run("shape.rectangle", json!({"x": 140, "y": 120, "width": 240, "height": 150})).unwrap();
+        app.run("paint.setFill", json!({"color": "#FF7A00"})).unwrap();
+        app.run("paint.setStroke", json!({"color": "#000000", "focus": false})).unwrap();
+        app.run("effect.apply", json!({"effect": "stylize.dropShadow"})).unwrap();
+        if picker {
+            app.ui.varos_picker.recent = [
+                "#FFFFFF", "#FF7A00", "#7A0000", "#C96B6B", "#FF9A9A", "#9A948C", "#0C8CE9", "#000000", "#3366CC", "#2B2A2A", "#E9E9E9", "#F5B06A",
+                "#8A4500", "#555555",
+            ]
+            .iter()
+            .map(|hex| (*hex).to_owned())
+            .collect();
+        }
+        let pixels = capture(&mut app, width, height, 2.0, picker, false);
+        assert_eq!(app.ui.varos_picker_anchor.is_some(), picker);
+        image::save_buffer(dir.join(file), &pixels, width * 2, height * 2, image::ColorType::Rgba8).unwrap();
+    }
+}
+
+#[cfg(feature = "lite-tests")]
+#[test]
+#[ignore = "optional 2x gradient tab and open presets previews"]
+fn capture_lite_gradient() {
+    let (width, height) = (1440, 900);
+    for (file, presets) in [("/private/tmp/lite-gradient-tab.png", false), ("/private/tmp/lite-gradient-menu.png", true)] {
+        let mut app = VectorcraftApp::new(Session::new(), Default::default());
+        app.run("file.new", json!({"width":640, "height":480})).unwrap();
+        app.run("shape.rectangle", json!({"x":60, "y":120, "width":240, "height":150})).unwrap();
+        let stops = json!([{"offset":0, "color":"#FF7A00"}, {"offset":0.55, "color":"#E83263"}, {"offset":1,"color":"#7047E9"}]);
+        app.run("paint.setFill", json!({"gradient":{"stops":stops}})).unwrap();
+        app.run("gradient.selectStop", json!({"index":0})).unwrap();
+        app.ui.varos_picker.recent =
+            ["#FFFFFF", "#FF7A00", "#E83263", "#7047E9", "#3366CC", "#0C8CE9", "#23A192", "#000000"].iter().map(|hex| (*hex).to_owned()).collect();
+        let pixels = capture(&mut app, width, height, 2.0, true, presets);
+        assert_eq!(app.ui.varos_picker.tab, Tab::Gradient);
+        image::save_buffer(file, &pixels, width * 2, height * 2, image::ColorType::Rgba8).unwrap();
+    }
 }
 
 #[test]
@@ -1312,10 +1385,10 @@ fn gradient_stop_drag_in_popover_is_one_undo_step_even_when_escape_closes_it() {
         let anchor = h.well(false);
         h.click(anchor.left_top() + vec2(3.0, 3.0));
         let r = picker_rect(&h.ctx);
-        h.click(r.min + vec2(PAD + 3.0 * (TAB_W + TAB_GAP) + TAB_W / 2.0, HEADER_H / 2.0));
+        h.click(tab_pos(r, 3));
         h.frame(vec![]);
         let area = h.ctx.memory(|m| m.area_rect(egui::Id::unique("varos-picker-popover"))).expect("the popover is shown");
-        assert!(area.width() <= W + 0.5, "the gradient editor fits the 240 pt picker: {area:?}");
+        assert!(area.width() <= W + 0.5, "the gradient editor fits the {W} pt picker: {area:?}");
         let mut stops: Vec<Rect> = h.ctx.viewport(|vp| {
             vp.prev_pass
                 .widgets
@@ -1360,7 +1433,7 @@ fn a_gradient_tab_edit_reverts_on_cancel() {
         let anchor = h.well(false);
         h.click(anchor.left_top() + vec2(3.0, 3.0));
         let r = picker_rect(&h.ctx);
-        h.click(r.min + vec2(PAD + 3.0 * (TAB_W + TAB_GAP) + TAB_W / 2.0, HEADER_H / 2.0));
+        h.click(tab_pos(r, 3));
         h.frame(vec![]);
         let mut stops: Vec<Rect> = h.ctx.viewport(|vp| {
             vp.prev_pass
@@ -1389,6 +1462,40 @@ fn a_gradient_tab_edit_reverts_on_cancel() {
         assert_eq!(undo_len(&h.app), before, "the stop edit is not its own committed step");
         let Paint::Gradient(g) = crate::panels::current_paints(&h.app).0 else { panic!("the gradient from before the popover stays") };
         assert_eq!(g.gradient.stops[0].offset, 0.0, "Cancel reverts the stop move");
+    }
+}
+
+#[test]
+fn eight_digit_hex_keeps_the_callers_group_open_for_cancel() {
+    for explicit in [true, false] {
+        let mut h = Harness::new(true);
+        let original = (fill_hex(&h.app), read_alpha(&h.app, true), undo_len(&h.app));
+        if explicit {
+            h.app.run("edit.undoGroup.begin", json!({"label":"External edit"})).unwrap();
+        } else {
+            h.app.session.begin_undo_group();
+        }
+        let fill = h.well(false);
+        h.click(fill.left_top() + vec2(3.0, 3.0));
+        h.frame(vec![]);
+        assert!(!h.app.ui.varos_picker_group);
+        let view = View::read(&h.app, &h.ctx);
+        let mut state = State::default();
+        state.follow(&view);
+        let edit = Action::SetWithAlpha(Color::from_hex("112233").unwrap(), 128.0 / 255.0);
+        settle(&mut h.app, &h.ctx, &mut state, &view, vec![edit]);
+        assert_eq!(fill_hex(&h.app), "#112233");
+        assert_ne!(read_alpha(&h.app, true), original.1);
+        assert!(h.app.session.active().unwrap().undo_group.is_some());
+        h.frame(vec![esc()]);
+        assert_eq!(fill_hex(&h.app), "#112233", "Escape cannot cancel another editor's group");
+        assert!(h.app.session.active().unwrap().undo_group.is_some());
+        if explicit {
+            h.app.run("edit.undoGroup.end", json!({"cancel":true})).unwrap();
+        } else {
+            h.app.session.end_undo_group(true);
+        }
+        assert_eq!((fill_hex(&h.app), read_alpha(&h.app, true), undo_len(&h.app)), original);
     }
 }
 
@@ -1470,6 +1577,8 @@ fn popover_area(h: &Harness) -> Rect {
 
 /// The centre of mode tab `i` (Wheel, Sliders, Harmony, Gradient) of a picker at `r`.
 fn tab_pos(r: Rect, i: usize) -> Pos2 {
+    // Lite inserts the square field immediately after the wheel.
+    let i = if crate::varos::lite::ENABLED && i > 0 { i + 1 } else { i };
     r.min + vec2(PAD + i as f32 * (TAB_W + TAB_GAP) + TAB_W / 2.0, HEADER_H / 2.0)
 }
 

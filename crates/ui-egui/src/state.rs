@@ -613,6 +613,15 @@ pub struct UiState {
     /// Transient colour well anchor, never restored on launch.
     #[serde(skip)]
     pub varos_picker_anchor: Option<egui::Rect>,
+    /// Varos Lite: the panels it drew last frame, each in front of its box, never restored on launch.
+    #[serde(skip)]
+    pub varos_lite_shown: Vec<String>,
+    /// Varos Lite: the room View › Fit leaves at each side of the canvas (left, top, right, bottom).
+    #[serde(skip)]
+    pub varos_lite_fit: [f32; 4],
+    /// Varos Lite: what commands and Preferences ask of its layout, and see of it.
+    #[serde(skip)]
+    pub varos_lite_link: crate::varos::lite::Link,
     /// The shell popover opened an undo group that is still open. A command that did not come from
     /// the picker closes it (the edits stay) so that command is its own step.
     #[serde(skip)]
@@ -934,6 +943,9 @@ impl Default for UiState {
             varos_me_folded: Default::default(),
             varos_picker: Default::default(),
             varos_picker_anchor: None,
+            varos_lite_shown: vec![],
+            varos_lite_fit: crate::varos::lite::FIT_ROOM,
+            varos_lite_link: Default::default(),
             varos_picker_group: false,
             varos_picker_defaults: None,
             varos_shell: Default::default(),

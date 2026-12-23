@@ -17,6 +17,7 @@
 //! The honest limit: any process of the same user can read the file and edit documents. The safety
 //! model is undo plus per-agent history, not a gate.
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -74,24 +75,32 @@ impl Endpoint {
     }
 }
 
-/// The folder endpoint files live in: [`DIR_ENV`] when set, else `Varos/agents` in the user's
-/// application-support folder (macOS), `%APPDATA%` (Windows) or `$XDG_CONFIG_HOME` / `~/.config`
-/// (`varos/agents`, Linux and BSD).
+/// The folder endpoint files live in: [`DIR_ENV`] when set, else `agents` in the isolated profile
+/// `VECTORCRAFT_CONFIG_DIR` names (none when it is empty), none in a run without preferences
+/// (`VECTORCRAFT_NO_PREFS`), else `Varos/agents` in the user's application-support folder (macOS),
+/// `%APPDATA%` (Windows) or `$XDG_CONFIG_HOME` / `~/.config` (`varos/agents`, Linux and BSD).
 pub fn dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os(DIR_ENV).filter(|d| !d.is_empty()) {
-        return Some(PathBuf::from(d));
+    dir_with(|key| std::env::var_os(key))
+}
+
+pub(crate) fn dir_with(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let set = |key: &str| env(key).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(d) = set(DIR_ENV) {
+        return Some(d);
     }
-    let home = || std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
+    if env("VECTORCRAFT_CONFIG_DIR").is_some() {
+        return set("VECTORCRAFT_CONFIG_DIR").map(|d| d.join("agents"));
+    }
+    if env("VECTORCRAFT_NO_PREFS").is_some() {
+        return None;
+    }
+    let home = || set("HOME");
     if cfg!(target_os = "macos") {
         home().map(|h| h.join("Library/Application Support/Varos/agents"))
     } else if cfg!(windows) {
-        std::env::var_os("APPDATA").filter(|a| !a.is_empty()).map(|a| PathBuf::from(a).join("Varos").join("agents"))
+        set("APPDATA").map(|a| a.join("Varos").join("agents"))
     } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|x| !x.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| home().map(|h| h.join(".config")))
-            .map(|c| c.join("varos").join("agents"))
+        set("XDG_CONFIG_HOME").or_else(|| home().map(|h| h.join(".config"))).map(|c| c.join("varos").join("agents"))
     }
 }
 

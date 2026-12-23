@@ -59,17 +59,16 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
                 }
                 let response = ui
                     .scope(|ui| {
-                        let icon = egui::Image::new(icons::source("file")).fit_to_exact_size(vec2(16.0, 16.0)).tint(if *active {
-                            t.accent
-                        } else {
-                            t.text_dim
-                        });
+                        // Lite's chrome is neutral: the current page is a gray row, not a blue one.
+                        let (tint, fill) = if super::lite::ENABLED { (t.text, t.row_selected) } else { (t.accent, t.accent.gamma_multiply(0.22)) };
+                        let icon =
+                            egui::Image::new(icons::source("file")).fit_to_exact_size(vec2(16.0, 16.0)).tint(if *active { tint } else { t.text_dim });
                         let button = Button::image_and_text(icon, name)
                             .right_text(count.to_string())
                             .selected(*active)
                             .frame_when_inactive(*active)
                             .sense(Sense::click_and_drag());
-                        let button = if *active { button.fill(t.accent.gamma_multiply(0.22)) } else { button };
+                        let button = if *active { button.fill(fill) } else { button };
                         ui.add_sized(vec2(ui.available_width(), super::theme_components::FOUNDATION.dialog_button_height), button)
                     })
                     .inner;

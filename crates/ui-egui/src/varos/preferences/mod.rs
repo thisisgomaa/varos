@@ -127,6 +127,7 @@ pub fn apply(app: &mut VectorcraftApp) -> Result<Value, String> {
             return Err(format!("{key}: expected a boolean"));
         }
     }
+    let edge = changed.get(super::lite::PREF_KEY).map(super::lite::parse_edge).transpose()?.flatten();
     let values: Map<String, Value> =
         changed.iter().filter(|(key, _)| !key.starts_with("__")).map(|(key, value)| (key.clone(), value.clone())).collect();
     let touch_ws = values.contains_key("touchWorkspace");
@@ -150,6 +151,11 @@ pub fn apply(app: &mut VectorcraftApp) -> Result<Value, String> {
     }
     if let Some(on) = changed.get(super::shell::PREF_KEY).and_then(Value::as_bool) {
         super::shell::set_enabled(app, on);
+    }
+    if edge.is_some() {
+        app.ui.varos_lite_link.set_edge = edge;
+        app.ui.varos_lite_link.edge = edge;
+        app.ui.varos_lite_link.free = false;
     }
     // Refresh untouched values from the live editor and establish the next Apply baseline.
     // Keep edited representations intact (for example an entered integer vs an engine float).

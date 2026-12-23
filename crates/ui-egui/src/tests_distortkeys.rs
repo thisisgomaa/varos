@@ -113,56 +113,45 @@ fn artboard_keys_app(boards: usize) -> (VectorcraftApp, u64) {
     (app, id)
 }
 
-/// A protected deletion must preserve both history branches and the saved snapshot.
-fn protected_artboard_key(key: Key) {
+/// The only artboard goes in one step with its art kept; without one the key does nothing, and
+/// never clears the art.
+fn last_artboard_key(key: Key) {
     let (mut app, id) = artboard_keys_app(1);
-    app.run("object.move", json!({"dx": 7, "dy": 9})).unwrap();
-    let redo_doc = app.session.doc().unwrap().doc.clone();
-    app.run("edit.undo", json!({})).unwrap();
     app.session.active_mut().unwrap().mark_saved();
     let st = app.session.doc().unwrap();
-    let before = st.doc.clone();
-    let selection = st.selection.clone();
-    let history = (st.history.undo.len(), st.history.redo.len());
-    assert!(history.0 > 0 && history.1 == 1);
-    let options = app.session.tool_options();
-    let active = app.view().unwrap().artboard;
+    let (before, selection, undo) = (st.doc.clone(), st.selection.clone(), st.history.undo.len());
 
-    press(&mut app, key);
-
-    assert!(exists(&app, id), "{key:?} with the last artboard must keep selected artwork");
-    let st = app.session.doc().unwrap();
-    assert_eq!(*st.doc, *before, "protected artboards and artwork stay unchanged");
-    assert_eq!(st.selection, selection);
-    assert_eq!((st.history.undo.len(), st.history.redo.len()), history);
-    assert!(!st.is_dirty());
-    assert_eq!(app.session.tool_options(), options);
-    assert_eq!(app.view().unwrap().artboard, active);
-    app.run("edit.redo", json!({})).unwrap();
-    assert_eq!(*app.session.doc().unwrap().doc, *redo_doc, "the original Redo still works");
+    for _ in 0..2 {
+        press(&mut app, key);
+        assert!(exists(&app, id), "{key:?} must keep selected artwork");
+        let st = app.session.doc().unwrap();
+        assert!(st.doc.artboards.is_empty());
+        assert_eq!(st.selection, selection);
+        assert_eq!((st.history.undo.len(), st.history.redo.len()), (undo + 1, 0));
+    }
     app.run("edit.undo", json!({})).unwrap();
     assert_eq!(*app.session.doc().unwrap().doc, *before);
     assert!(!app.session.doc().unwrap().is_dirty());
 }
 
 #[test]
-fn artboard_keys_delete_keeps_first_of_all_selected_boards() {
+fn artboard_keys_delete_removes_all_selected_boards() {
     delete_artboards_with_key(Key::Delete, true);
 }
 
 #[test]
-fn artboard_keys_backspace_keeps_first_of_all_selected_boards() {
+fn artboard_keys_backspace_removes_all_selected_boards() {
     delete_artboards_with_key(Key::Backspace, true);
 }
 
 #[test]
-fn artboard_keys_delete_protects_last_board_and_art() {
-    protected_artboard_key(Key::Delete);
+fn artboard_keys_delete_removes_the_last_board_and_keeps_art() {
+    last_artboard_key(Key::Delete);
 }
 
 #[test]
-fn artboard_keys_backspace_protects_last_board_and_art() {
-    protected_artboard_key(Key::Backspace);
+fn artboard_keys_backspace_removes_the_last_board_and_keeps_art() {
+    last_artboard_key(Key::Backspace);
 }
 
 fn delete_artboards_with_key(key: Key, select_all: bool) {
@@ -176,13 +165,13 @@ fn delete_artboards_with_key(key: Key, select_all: bool) {
     let st = app.session.doc().unwrap();
     let before = st.doc.clone();
     let selection = st.selection.clone();
-    let survivor = if select_all { 0 } else { 1 };
+    let left = if select_all { vec![] } else { vec![before.artboards[1].clone()] };
     let undo = st.history.undo.len();
 
     press(&mut app, key);
 
     let st = app.session.doc().unwrap();
-    assert_eq!(st.doc.artboards, vec![before.artboards[survivor].clone()], "the correct original board record survives");
+    assert_eq!(st.doc.artboards, left, "the original board record survives");
     assert_eq!(st.selection, selection);
     assert_eq!(st.doc.node(vectorcraft_doc::NodeId(id)), before.node(vectorcraft_doc::NodeId(id)), "artwork is unchanged");
     assert_eq!(st.history.undo.len(), undo + 1);
@@ -227,7 +216,7 @@ fn artboard_keys_history_sequence(redo_before_delete: bool) {
             let before = st.doc.clone();
             let selection = st.selection.clone();
             let undo = st.history.undo.len();
-            let survivor = if select_all { 0 } else { 1 };
+            let left: &[usize] = if select_all { &[] } else { &[1] };
             let check = |app: &VectorcraftApp, indices: &[usize], undo: usize, redo: usize, dirty: bool| {
                 let st = app.session.doc().unwrap();
                 let expected: Vec<_> = indices.iter().map(|&i| before.artboards[i].clone()).collect();
@@ -242,7 +231,7 @@ fn artboard_keys_history_sequence(redo_before_delete: bool) {
             };
 
             press(&mut app, key);
-            check(&app, &[survivor], undo + 1, 0, true);
+            check(&app, left, undo + 1, 0, true);
             assert_eq!(app.session.doc().unwrap().history.undo.last().unwrap().label, "Delete Artboard");
             let deleted = app.session.doc().unwrap().doc.clone();
             app.run("edit.undo", json!({})).unwrap();
@@ -251,11 +240,11 @@ fn artboard_keys_history_sequence(redo_before_delete: bool) {
 
             if redo_before_delete {
                 app.run("edit.redo", json!({})).unwrap();
-                check(&app, &[survivor], undo + 1, 0, true);
+                check(&app, left, undo + 1, 0, true);
                 assert_eq!(*app.session.doc().unwrap().doc, *deleted);
+                // The final board goes too; without one the key does nothing.
                 press(&mut app, key);
-                check(&app, &[survivor], undo + 1, 0, true);
-                assert_eq!(*app.session.doc().unwrap().doc, *deleted, "deleting the final board is a protected no-op");
+                check(&app, &[], undo + if select_all { 1 } else { 2 }, 0, true);
             } else {
                 // Undo restores the boards, not the old multi-selection: the next key deletes
                 // the board both the navigator and tool now show, replacing the Redo branch.

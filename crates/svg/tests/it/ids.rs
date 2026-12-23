@@ -86,6 +86,29 @@ fn unique_ids_never_collide() {
     assert!(names(&back).contains(&"Logo mark (v2)".to_string()));
 }
 
+/// Generated ids count on from the last one, past the ids named objects hold (also one named as the
+/// prefix is), and stay unique.
+#[test]
+fn generated_ids_keep_their_numbering_around_named_objects() {
+    let mut d = Document::new(200.0, 200.0);
+    let l = d.layers[0].id;
+    let names = ["linear-gradient-2", "linear-gradient", "linear-gradient"].map(Some).into_iter().chain([None; 4]);
+    for (i, name) in names.enumerate() {
+        let x = 20.0 * i as f64;
+        let fill = if name.is_some() { Paint::solid(Color::BLACK) } else { Paint::Gradient(Box::new(GradientPaint::new(Gradient::default()))) };
+        // Each gradient spans its own rectangle, so none is shared.
+        let mut n = Node::path(d.alloc_id(), shapes::rectangle(Rect::new(x, 0.0, x + 10.0, 10.0)), Appearance::basic(fill, Paint::None, 0.0));
+        n.name = name.map(Into::into);
+        d.insert(Some(l), usize::MAX, n).unwrap();
+    }
+    let svg = export(&d, &ExportOptions::default());
+    let generated: Vec<&str> = svg.split("<linearGradient id=\"").skip(1).map(|s| &s[..s.find('"').unwrap()]).collect();
+    // The second object named "linear-gradient" took the first free suffix after 2.
+    assert_eq!(generated, ["linear-gradient-1", "linear-gradient-4", "linear-gradient-5", "linear-gradient-6"], "{svg}");
+    let all = ids(&svg);
+    assert_eq!(all.len(), all.iter().collect::<HashSet<_>>().len(), "{all:?}");
+}
+
 #[test]
 fn label_attributes_name_objects() {
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:serif="http://www.serif.com/" width="100" height="100">

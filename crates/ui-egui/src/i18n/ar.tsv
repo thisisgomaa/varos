@@ -1,4 +1,4 @@
-# Arabic Home catalog; other screens fall back to English. Original translations.
+# Arabic Home and Lite selection catalog; other screens fall back to English. Original translations.
 @msg	variables that aren't text were left out: {kinds}	تم تجاهل المتغيرات غير النصية: {kinds}
 	Varos	فاروس
 	Recents	الأخيرة
@@ -50,9 +50,209 @@
 	Write in Arabic	اكتب بالعربية
 	The Type tool shapes Arabic natively; Kashida lives in the Character panel.	تدعم أداة النص تشكيل العربية؛ وتجد الكشيدة في لوحة المحارف.
 	Let an agent help	دع وكيلًا يساعدك
-	Connect Claude or Codex through Bridge; their work shows in orange on the canvas.	اربط كلود أو كودكس عبر الجسر؛ ويظهر عملهما بالبرتقالي على مساحة العمل.
+	Connect Claude or Codex through Bridge; their work shows in violet on the canvas.	اربط كلود أو كودكس عبر الجسر؛ ويظهر عملهما بالبنفسجي على مساحة العمل.
 	Home action needs a path	إجراء الصفحة الرئيسية يحتاج إلى مسار
 	File manager unavailable	مدير الملفات غير متاح
 	Unknown Home sort order	ترتيب فرز غير معروف
 	Unknown Home section	قسم غير معروف في الصفحة الرئيسية
 	Unknown Home action	إجراء غير معروف في الصفحة الرئيسية
+	Position	الموضع
+	Layout	التخطيط
+	Alignment	المحاذاة
+	Rotation	الدوران
+	Dimensions	الأبعاد
+	Opacity	العتامة
+	Width	العرض
+	Height	الارتفاع
+	Rotate 90° CW	تدوير ٩٠° مع عقارب الساعة
+	Flip Horizontal	قلب أفقي
+	Flip Vertical	قلب رأسي
+	Transform options	خيارات التحويل
+	Stroke options	خيارات الحد
+	Mixed	متعدد
+	None	بدون
+	Paint	الطلاء
+	Appearance	المظهر
+	Fill	التعبئة
+	Stroke	الحد
+	Effects	التأثيرات
+	Typography	الكتابة
+	More Align options	المزيد من خيارات المحاذاة
+	Transparency	الشفافية
+	Scale Corners	تحجيم الزوايا
+	Scale Strokes & Effects	تحجيم الحدود والتأثيرات
+	Appearance panel	لوحة المظهر
+	Panels	اللوحات
+	Panels…	اللوحات…
+	Search panels, or drag one out to place it	ابحث في اللوحات، أو اسحب لوحة لوضعها
+	Toolbar position	موضع شريط الأدوات
+	Control bar	شريط التحكم
+	New	جديد
+	Recent files	الملفات الأخيرة
+	Custom size…	مقاس مخصص…
+	Any size or unit	أي مقاس أو وحدة
+	Files you open or save show here.	الملفات التي تفتحها أو تحفظها تظهر هنا.
+	File options	خيارات الملف
+	Quick canvas	لوحة سريعة
+	Open a document to edit the toolbar	افتح مستندًا لتعديل شريط الأدوات
+	Dock bottom	إرساء بالأسفل
+	Edit toolbar	تعديل شريط الأدوات
+	Move toolbar	تحريك شريط الأدوات
+	Drag to move	اسحب للتحريك
+	Reset position	إعادة الموضع الأصلي
+	Done	تم
+	Custom	مخصص
+	Dock left	إرساء يسارًا
+	Dock right	إرساء يمينًا
+	Place above	وضع فوقها
+	Place below	وضع تحتها
+	Add as tab	إضافة كلسان
+	Float here	تعويم هنا
+	Close tab	إغلاق اللسان
+	Close	إغلاق
+	More tabs	ألسنة أخرى
+	No panel matches	لا توجد لوحة مطابقة
+	Panel options	خيارات اللوحة
+	Libraries	المكتبات
+	Tools	الأدوات
+	More	المزيد
+	Export	تصدير
+	Search Commands…	ابحث في الأوامر…
+	File	ملف
+	Edit	تحرير
+	Object	كائن
+	Type	نص
+	Select	تحديد
+	View	عرض
+	Help	مساعدة
+	Color	اللون
+	Arrange	ترتيب
+	Shapes	أشكال
+	Pen	قلم
+	Draw	رسم
+	Cut	قص
+	Transform	تحويل
+	Distort	تشويه
+	Color and blend	اللون والمزج
+	Symbols	الرموز
+	Graphs	الرسوم البيانية
+	Artboards and slices	ألواح الرسم والشرائح
+	Measure and perspective	القياس والمنظور
+	Navigate	تنقل
+	Solid	لون ثابت
+	Anchor & handle size	حجم النقاط والمقابض
+	Add New Fill	إضافة تعبئة جديدة
+	Add New Stroke	إضافة حد جديد
+	Fill opacity	عتامة التعبئة
+	Weight:	السمك:
+	Remove Fill	إزالة التعبئة
+	Remove Stroke	إزالة الحد
+	Click to toggle visibility	انقر للإظهار أو الإخفاء
+	Fill color	لون التعبئة
+	Stroke color	لون الحد
+	Gradient	تدرج
+	Pattern	نقش
+	Add New Effect	إضافة تأثير جديد
+	Remove Effect	إزالة التأثير
+	Reference Point	نقطة المرجع
+	Single Corner Radius	نصف قطر زاوية واحدة
+	Horizontal Align Left	محاذاة أفقية لليسار
+	Horizontal Align Center	محاذاة أفقية للوسط
+	Horizontal Align Right	محاذاة أفقية لليمين
+	Vertical Align Top	محاذاة رأسية للأعلى
+	Vertical Align Center	محاذاة رأسية للوسط
+	Vertical Align Bottom	محاذاة رأسية للأسفل
+	Corner Radius	نصف قطر الزاوية
+	Quick Actions	إجراءات سريعة
+	Expand Shape	توسيع الشكل
+	Recolor	إعادة التلوين
+	Offset Path	إزاحة المسار
+	Simplify	تبسيط
+	Bring to Front	إحضار إلى المقدمة
+	Lock	قفل
+	More Quick Actions	المزيد من الإجراءات السريعة
+	Group	تجميع
+	Merge Live Paint	دمج الطلاء الحي
+	Blend Options	خيارات المزج
+	Ungroup	فك التجميع
+	Isolate Group	عزل المجموعة
+	Crop Image	قص الصورة
+	Mask	قناع
+	Recent Colors	الألوان الأخيرة
+	Document	المستند
+	Previous	السابق
+	Next	التالي
+	Save to Swatches	حفظ في العينات
+	Gradient swatches	عينات التدرج
+	Edit Gradient	تعديل التدرج
+	Type:	النوع:
+	Linear Gradient	تدرج خطي
+	Radial Gradient	تدرج شعاعي
+	Freeform Gradient	تدرج حر
+	Method:	الطريقة:
+	Classic	كلاسيكي
+	Perceptual	إدراكي
+	Angle:	الزاوية:
+	Angle	الزاوية
+	Reverse Gradient	عكس التدرج
+	Aspect Ratio	نسبة الأبعاد
+	Stroke:	الحد:
+	Gradient within stroke	التدرج داخل الحد
+	Gradient along stroke	التدرج على امتداد الحد
+	Gradient across stroke	التدرج بعرض الحد
+	Complementary	متكامل
+	Analogous	متجاور
+	Split Complementary	متكامل منقسم
+	Triad	ثلاثي
+	Tetrad	رباعي
+	Square	مربع
+	Monochromatic	أحادي اللون
+	Wheel	العجلة
+	Sliders	المنزلقات
+	Harmony	التناسق
+	Eyedropper Tool	أداة القطارة
+	Swap Fill and Stroke	تبديل التعبئة والحد
+	Color Guide	دليل الألوان
+	Hue	صبغة اللون
+	Saturation	التشبع
+	Brightness	السطوع
+	Red	أحمر
+	Green	أخضر
+	Blue	أزرق
+	Color Mode	نمط اللون
+	Graphic Styles	الأنماط الرسومية
+	Graphic Style	النمط الرسومي
+	Character	الحروف
+	Swatches	عينات الألوان
+	Document Setup	إعداد المستند
+	Recolor Artwork	إعادة تلوين الرسم
+	Horizontal & Vertical Align Center	توسيط أفقي ورأسي
+	Make Clipping Mask	إنشاء قناع قص
+	Release Clipping Mask	تحرير قناع القص
+	Snapping	الجذب
+	Snap to Grid	الجذب إلى الشبكة
+	Snap to Pixel	الجذب إلى البكسل
+	Fill and Stroke	التعبئة والحد
+	Align	المحاذاة
+	Presets	القيم الجاهزة
+	Constrain Width and Height Proportions	تثبيت نسبة العرض إلى الارتفاع
+	Artboard	لوحة الرسم
+	No Selection	لا يوجد تحديد
+	Mixed Objects	عناصر مختلفة
+	No Document	لا يوجد مستند
+	Rectangle	مستطيل
+	Path	مسار
+	Anchor Point	نقطة ارتكاز
+	Image	صورة
+	Envelope	الغلاف
+	Tool Options	خيارات الأداة
+	Artwork	الرسم
+	Stroke Weight	سُمك الحد
+	Variable Width Profile	شكل السُمك المتغير
+	New Artboard	لوحة رسم جديدة
+	Delete Artboard	حذف لوحة الرسم
+	Artboard Options	خيارات لوحة الرسم
+	Rearrange All Artboards	إعادة ترتيب كل لوحات الرسم
+	Linked File	ملف مرتبط
+	Embedded	مضمّن
+	Image Tracing	تتبع الصورة

@@ -500,12 +500,15 @@ pub(crate) fn route_type_input(app: &mut VectorcraftApp, ctx: &egui::Context) {
     }
 }
 
+/// Varos Lite: every label as wide as the widest, so the fields line up.
+const CELL: f32 = if crate::varos::lite::ENABLED { 28.0 } else { 22.0 };
+
 /// A compact labelled cell: short glyph label + spinner field.
 fn cell(ui: &mut Ui, label: &str, tip: &str, add: impl FnOnce(&mut Ui)) {
     let t = Tokens::get(ui.ctx());
     ui.horizontal(|ui| {
         let l = ui
-            .add_sized(vec2(22.0, 24.0), egui::Label::new(egui::RichText::new(label).size(VAROS_UI.metadata_font).strong().color(t.text)))
+            .add_sized(vec2(CELL, 24.0), egui::Label::new(egui::RichText::new(label).size(VAROS_UI.metadata_font).strong().color(t.text)))
             .on_hover_text(tl!(tip));
         crate::scrub::note_label(ui, l.rect);
         // The visible label names the value field beside it, also in a grid cell that draws more
@@ -518,7 +521,7 @@ fn cell(ui: &mut Ui, label: &str, tip: &str, add: impl FnOnce(&mut Ui)) {
 /// Tracking, then with `more` the scales, Baseline Shift and Character Rotation (`s`: the style
 /// shown). The Properties panel shows its first rows.
 pub(crate) fn metrics_grid(app: &mut VectorcraftApp, ui: &mut Ui, id: &str, s: &CharStyle, w: f32, more: bool) {
-    let fw = ((w - 66.0) / 2.0).clamp(60.0, 100.0);
+    let fw = ((w - 22.0 - 2.0 * CELL) / 2.0).clamp(60.0, 100.0);
     let unit = app.session.type_unit();
     egui::Grid::new(id).num_columns(2).spacing([6.0, 4.0]).show(ui, |ui| {
         cell(ui, "T", tl!("Font Size"), |ui| size_field(app, ui, "ch-size", fw));
@@ -564,6 +567,7 @@ pub(crate) fn metrics_grid(app: &mut VectorcraftApp, ui: &mut Ui, id: &str, s: &
             }
         });
         cell(ui, "⟲T", tl!("Character Rotation"), |ui| {
+            crate::varos::lite::field::up_to(ui, 360.0); // Varos Lite
             if let Some(v) = widgets::spin_plain(ui, "ch-rot", s.rotation, "°", 1, fw, 15.0, -360.0, &super::transform::ANGLE_PRESETS) {
                 format(app, json!({"rotation": v}));
             }
@@ -631,6 +635,7 @@ pub(crate) fn axis_sliders(app: &mut VectorcraftApp, ui: &mut Ui, face: &vectorc
             let label = widgets::dim_name(ui, &axis.name);
             crate::scrub::note_label(ui, label.rect);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                crate::varos::lite::field::up_to(ui, max); // Varos Lite
                 if let Some(v) = widgets::spin_plain(ui, ("ch-axis-field", axis.tag), value, "", 1, 72.0, 1.0, min, &[]) {
                     axes_cmd(app, json!({ &tag: v.clamp(min, max) }), widgets::Live::Released);
                 }

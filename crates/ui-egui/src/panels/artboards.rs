@@ -29,7 +29,8 @@ pub(crate) fn art_options(app: &mut VectorcraftApp, ui: &mut Ui) {
 }
 
 /// [`art_options`], or with `compact` the boxes alone, each option's name in its tooltip.
-fn art_option_boxes(app: &mut VectorcraftApp, ui: &mut Ui, compact: bool) {
+// Varos: shared with Lite's Control bar.
+pub(crate) fn art_option_boxes(app: &mut VectorcraftApp, ui: &mut Ui, compact: bool) {
     let opts = app.session.tool_options();
     for (key, label, default) in [("moveArt", tl!("Move Artwork with Artboard"), true), ("scaleArt", tl!("Scale Artwork with Artboard"), false)] {
         let on = opts[key].as_bool().unwrap_or(default);
@@ -70,7 +71,7 @@ pub(crate) fn control_bar(app: &mut VectorcraftApp, ui: &mut Ui) -> bool {
     if widgets::icon_button(ui, "dc-new-item", tl!("New Artboard"), false, 24.0).clicked() && app.run("artboard.new", json!({})).is_ok() {
         select(app, n);
     }
-    if widgets::icon_button_enabled(ui, "trash-2", tl!("Delete Artboard"), false, n > 1, 24.0).clicked() {
+    if widgets::icon_button_enabled(ui, "trash-2", tl!("Delete Artboard"), false, !deletable(app, n).is_empty(), 24.0).clicked() {
         delete_selected(app);
     }
     ui.separator();
@@ -181,8 +182,8 @@ pub(crate) fn picked(app: &VectorcraftApp, n: usize) -> Vec<usize> {
 
 /// The picked artboards that can be deleted: those that aren't locked.
 pub(crate) fn deletable(app: &VectorcraftApp, n: usize) -> Vec<usize> {
-    let locked = |i: &usize| app.session.active().and_then(|d| d.doc.artboards.get(*i)).is_some_and(|a| a.locked);
-    picked(app, n).into_iter().filter(|i| !locked(i)).collect()
+    let free = |i: &usize| app.session.active().and_then(|d| d.doc.artboards.get(*i)).is_some_and(|a| !a.locked);
+    picked(app, n).into_iter().filter(free).collect()
 }
 
 /// The artboards a name typed in artboard `i`'s row's name field goes to: the selected artboards
@@ -262,18 +263,12 @@ fn start_rename(ctx: &egui::Context, app: &VectorcraftApp, i: usize) {
     set_pstate(ctx, "ab-edit-all", renamed_with(app, i));
 }
 
-/// Delete the picked artboards that aren't locked and select a remaining one.
+/// Delete the picked artboards that aren't locked and select a remaining one, if any.
 pub(crate) fn delete_selected(app: &mut VectorcraftApp) {
     let n = app.session.active().map_or(0, |d| d.doc.artboards.len());
-    let mut all = deletable(app, n);
-    if all.is_empty() {
-        return;
-    }
-    if n > 1 && all.len() == n {
-        // Deleting all artboards keeps artboard 1 (the public Delete artboards guide).
-        all.retain(|i| *i != 0);
-    }
-    if n > all.len() && app.run("artboard.delete", json!({ "indices": all })).is_ok() {
+    let all = deletable(app, n);
+    // Varos: every artboard may go; the document is then a free canvas.
+    if !all.is_empty() && app.run("artboard.delete", json!({ "indices": all })).is_ok() {
         select(app, all.first().copied().unwrap_or(0).saturating_sub(1));
     }
 }
@@ -555,7 +550,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         } else if new.clicked() && app.run("artboard.new", json!({})).is_ok() {
             select(app, n);
         }
-        if widgets::icon_button_enabled(ui, "trash-2", tl!("Delete Artboard"), false, n > 1 && !deletable(app, n).is_empty(), 24.0).clicked() {
+        if widgets::icon_button_enabled(ui, "trash-2", tl!("Delete Artboard"), false, !deletable(app, n).is_empty(), 24.0).clicked() {
             delete_selected(app);
         }
     });
@@ -569,13 +564,13 @@ pub(crate) fn open_rearrange(app: &mut VectorcraftApp) {
 pub fn menu(app: &mut VectorcraftApp, ui: &mut Ui) {
     let n = app.session.active().map(|d| d.doc.artboards.len()).unwrap_or(0);
     let sel = selected(app, n);
-    if menu_item(ui, tl!("New Artboard"), n > 0, false) {
+    if menu_item(ui, tl!("New Artboard"), app.session.active().is_some(), false) {
         app.run("artboard.new", json!({})).ok();
     }
     if menu_item(ui, tl!("Duplicate Artboards"), n > 0, false) {
         duplicate_picked(app);
     }
-    if menu_item(ui, tl!("Delete Artboards"), n > 1 && !deletable(app, n).is_empty(), false) {
+    if menu_item(ui, tl!("Delete Artboards"), !deletable(app, n).is_empty(), false) {
         delete_selected(app);
     }
     if menu_item(ui, tl!("Rename"), n > 0, false) {
@@ -1476,16 +1471,16 @@ mod tests {
         let ctx = bar_context();
         let (_, undo, _) = boards(&app);
         // Between "Preset:" and "Name:", the buttons that take a click: the preset menu, Portrait,
-        // Landscape and New Artboard (Delete Artboard is disabled with one artboard).
+        // Landscape, New Artboard and Delete Artboard.
         let buttons = |app: &mut VectorcraftApp| {
             let texts = bar_texts(app, &ctx);
             bar_buttons(&ctx, text_rect(&texts, "Preset:").right(), text_rect(&texts, "Name:").left())
         };
         let b = buttons(&mut app);
-        bar_click(&mut app, &ctx, b[b.len() - 3].center());
+        bar_click(&mut app, &ctx, b[b.len() - 4].center());
         assert_eq!((boards(&app).0, boards(&app).1), (vec![vectorcraft_geom::Rect::new(0.0, 0.0, 100.0, 200.0)], undo + 1), "Portrait");
         let b = buttons(&mut app);
-        bar_click(&mut app, &ctx, b[b.len() - 2].center());
+        bar_click(&mut app, &ctx, b[b.len() - 3].center());
         assert_eq!((boards(&app).0, boards(&app).1), (vec![vectorcraft_geom::Rect::new(0.0, 0.0, 200.0, 100.0)], undo + 2), "Landscape");
     }
 
@@ -1516,11 +1511,10 @@ mod tests {
         app.select_tool("artboard");
         let ctx = bar_context();
         let texts = bar_texts(&mut app, &ctx);
-        // With one artboard Delete Artboard is disabled, so New Artboard is the last button before
-        // "Name:"; with two, Delete Artboard is.
+        // New Artboard, then Delete Artboard are the last buttons before "Name:".
         let (preset, name) = (text_rect(&texts, "Preset:").right(), text_rect(&texts, "Name:").left());
         let b = bar_buttons(&ctx, preset, name);
-        bar_click(&mut app, &ctx, b[b.len() - 1].center());
+        bar_click(&mut app, &ctx, b[b.len() - 2].center());
         assert_eq!((boards(&app).2.len(), selected(&app, 2)), (2, 1), "New Artboard adds Artboard 2 and makes it active");
         // Artboard Options and Rearrange All Artboards: the two buttons between the name and the
         // Transform link.

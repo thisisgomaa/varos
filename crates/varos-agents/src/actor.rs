@@ -2,7 +2,7 @@
 //!
 //! Trust is the local user: any agent the user runs may read, edit and save, with no pairing,
 //! approval or OS credential prompt (owner decision 2026-10-08). The identity here is only for
-//! attribution: the orange label on the canvas and the agent's rows in the History panel. Labels
+//! attribution: the violet label on the canvas and the agent's rows in the History panel. Labels
 //! and profiles are claims made by the client, never proof, and are treated as untrusted text.
 
 use std::collections::BTreeMap;

@@ -192,6 +192,11 @@ pub fn align_buttons(app: &mut VectorcraftApp, ui: &mut Ui, size: f32) {
     }
 }
 
+/// Varos: Horizontal & Vertical Align Center, for Lite's Control bar menu.
+pub(crate) fn align_center(app: &mut VectorcraftApp) {
+    run_button(app, Button::AlignCenters).ok();
+}
+
 /// Whether the selection has a key object or a key guide.
 fn has_key(app: &VectorcraftApp) -> bool {
     app.session.active().is_some_and(|st| st.selection.has_key())

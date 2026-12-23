@@ -10,20 +10,21 @@ use egui::{Color32, Mesh, Pos2, Rect, Sense, Stroke, Ui, vec2};
 
 use super::{Action, Gesture, State, Tab, hsv_c32};
 use crate::theme::Tokens;
+use crate::varos::lite::ENABLED as LITE;
 
 /// The wheel area (the Figma `Picker / Wheel` body), its ring and triangle.
-pub(crate) const BODY_H: f32 = 248.0;
-pub(crate) const RING_R: f32 = 99.0;
-pub(crate) const RING_BAND: f32 = 14.0;
-pub(crate) const CENTER: [f32; 2] = [123.0, 118.0];
-pub(crate) const TRIANGLE_R: f32 = 84.0;
+pub(crate) const BODY_H: f32 = if LITE { 328.0 } else { 248.0 };
+pub(crate) const RING_R: f32 = if LITE { 122.0 } else { 99.0 };
+pub(crate) const RING_BAND: f32 = if LITE { 18.0 } else { 14.0 };
+pub(crate) const CENTER: [f32; 2] = if LITE { [super::W / 2.0, 136.0] } else { [123.0, 118.0] };
+pub(crate) const TRIANGLE_R: f32 = RING_R - RING_BAND - 1.0;
 const RING_MARKER: f32 = 6.0;
 const TRI_MARKER: f32 = 5.0;
 const MARKER_STROKE: f32 = 2.0;
 const MARKER_HALO: f32 = 1.0;
 const DEFAULT_SIZE: f32 = 20.0;
-const DEFAULT_POS: [f32; 2] = [188.0, 12.0];
-const READOUT_POS: [f32; 2] = [14.0, 210.0];
+const DEFAULT_POS: [f32; 2] = [super::W - 52.0, 12.0];
+const READOUT_POS: [f32; 2] = [14.0, if LITE { 280.0 } else { 210.0 }];
 const READOUT_LINE: f32 = 14.0;
 const READOUT_LABEL_W: f32 = 18.0;
 /// The marker colours and the triangle's white and black vertices are colour maths, not chrome.
@@ -169,13 +170,19 @@ fn marker(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
 /// The ring and the triangle in `rect` (the wheel area), with the press that starts a gesture.
 /// `harmony` marks the linked hues of the Harmony tab.
 pub(super) fn wheel(ui: &mut Ui, rect: Rect, st: &mut State, harmony: Option<super::Rule>) {
-    let simple = ui.stack().iter().any(|node| node.tags().contains("simple-picker"));
+    let simple = !LITE && ui.stack().iter().any(|node| node.tags().contains("simple-picker"));
     let ring_r = if simple { 90.0 } else { RING_R };
     let triangle_r = if simple { 75.0 } else { TRIANGLE_R };
     let c = rect.min + vec2(CENTER[0], CENTER[1]);
+    field(ui, c, ring_r, triangle_r, st, harmony);
+}
+
+/// The same wheel at the size and centre supplied by its host.
+pub(super) fn field(ui: &mut Ui, c: Pos2, ring_r: f32, triangle_r: f32, st: &mut State, harmony: Option<super::Rule>) {
     let hit =
         ui.interact(Rect::from_center_size(c, egui::Vec2::splat(ring_r * 2.0)), ui.scope_id().with("varos-picker-wheel"), Sense::click_and_drag());
-    let pos = hit.interact_pointer_pos();
+    // A disabled response can still report the pointer-down frame of a drag.
+    let pos = hit.interact_pointer_pos().filter(|_| ui.is_enabled());
     if (hit.is_pointer_button_down_on() || hit.clicked())
         && st.gesture.is_none()
         && let Some(p) = pos
@@ -226,16 +233,18 @@ pub(super) fn show(ui: &mut Ui, origin: Pos2, st: &mut State, v: &super::View, p
     let harmony = (prefs.tab == Tab::Harmony).then_some(prefs.harmony);
     wheel(ui, rect, st, harmony);
     let t = Tokens::get(ui.ctx());
-    // Default: two squares side by side, the default fill (white) and stroke (black) (D).
-    let default = Rect::from_min_size(rect.min + vec2(DEFAULT_POS[0], DEFAULT_POS[1]), vec2(DEFAULT_SIZE * 2.0, DEFAULT_SIZE));
-    let resp = ui.interact(default, ui.scope_id().with("varos-picker-default"), Sense::click());
-    let edge = Stroke::new(1.0, if resp.hovered() { t.text } else { t.text_dim });
-    for (i, fill) in [WHITE, BLACK].into_iter().enumerate() {
-        let r = Rect::from_min_size(default.min + vec2(i as f32 * DEFAULT_SIZE, 0.0), egui::Vec2::splat(DEFAULT_SIZE));
-        ui.painter().rect(r, egui::CornerRadius::ZERO, fill, edge, egui::StrokeKind::Inside);
-    }
-    if resp.on_hover_text(tl!("Default Fill and Stroke (D)")).clicked() {
-        acts.push(Action::Default);
+    if v.artboard.is_none() {
+        // Default: two squares side by side, the default fill (white) and stroke (black) (D).
+        let default = Rect::from_min_size(rect.min + vec2(DEFAULT_POS[0], DEFAULT_POS[1]), vec2(DEFAULT_SIZE * 2.0, DEFAULT_SIZE));
+        let resp = ui.interact(default, ui.scope_id().with("varos-picker-default"), Sense::click());
+        let edge = Stroke::new(1.0, if resp.hovered() { t.text } else { t.text_dim });
+        for (i, fill) in [WHITE, BLACK].into_iter().enumerate() {
+            let r = Rect::from_min_size(default.min + vec2(i as f32 * DEFAULT_SIZE, 0.0), egui::Vec2::splat(DEFAULT_SIZE));
+            ui.painter().rect(r, egui::CornerRadius::ZERO, fill, edge, egui::StrokeKind::Inside);
+        }
+        if resp.on_hover_text(tl!("Default Fill and Stroke (D)")).clicked() {
+            acts.push(Action::Default);
+        }
     }
     // Live readout in the slider mode's channels.
     let lines = super::sliders::readout(st, prefs.mode);

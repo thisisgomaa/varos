@@ -26,6 +26,7 @@ mod varos_actor; // Varos: the agent behind this server
 mod varos_boards; // Varos: every tool call names its board
 mod varos_brand; // Varos: the product name agents read
 mod varos_connect; // Varos: attach to the running Varos
+pub mod varos_live; // Varos: a CLI run in the running Varos
 pub use varos_connect::VarosAttach; // Varos
 
 pub use backend::{Backend, Remote};

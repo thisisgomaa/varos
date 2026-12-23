@@ -15,6 +15,9 @@
 //!    looks for the marker.
 //! 3. The platform convention.
 
+// The desktop and CLI profiles use the shared folder names only. The
+// display-name constants are consumed by the UI's separate module instance.
+#[allow(dead_code)]
 #[path = "../../../crates/ui-egui/src/varos/names.rs"]
 pub(super) mod brand_names;
 
@@ -28,6 +31,10 @@ pub const PORTABLE_MARKERS: [&str; 2] = ["portable.txt", "VectorCraft.portable"]
 pub const PORTABLE_DATA_DIR: &str = brand_names::PORTABLE_DATA_DIR;
 
 pub fn prefs_path(legacy: bool) -> Option<PathBuf> {
+    // Varos: on macOS DrawCraft's old preferences are never read.
+    if cfg!(target_os = "macos") && legacy {
+        return None;
+    }
     prefs_path_with(std::env::consts::OS, legacy, |key| std::env::var_os(key), portable_dir)
 }
 
@@ -182,6 +189,12 @@ fn copy_dir_into(from: &Path, to: &Path, skip: &mut impl FnMut(String)) {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_never_reads_the_drawcraft_profile() {
+        assert_eq!(prefs_path(true), None);
+    }
 
     fn environment(key: &str) -> Option<OsString> {
         match key {

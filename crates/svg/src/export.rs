@@ -55,6 +55,7 @@ fn write(doc: &Document, opts: &ExportOptions, native: Option<&[u8]>, id_prefix:
         class_ids: HashMap::new(),
         used_ids: HashSet::new(),
         next_suffix: HashMap::new(),
+        next_fresh: HashMap::new(),
         linked_names: HashSet::new(),
         names: HashMap::new(),
         depth: 1,
@@ -308,6 +309,9 @@ struct Writer<'a> {
     used_ids: HashSet<String>,
     /// The next suffix to try for a base name, so a repeated name doesn't probe the ones taken again.
     next_suffix: HashMap<String, usize>,
+    /// Varos: the next number to try for a [`Writer::fresh_id`] prefix (thousands of gradients probed
+    /// from 1 each time). Apart from `next_suffix`, whose bases can be named as a prefix is.
+    next_fresh: HashMap<String, usize>,
     /// The names in `linked`.
     linked_names: HashSet<String>,
     names: HashMap<NodeId, String>,
@@ -580,13 +584,13 @@ impl Writer<'_> {
     }
 
     fn fresh_id(&mut self, prefix: &str) -> String {
-        let mut i = 1;
+        let next = self.next_fresh.entry(prefix.to_string()).or_insert(1);
         loop {
-            let id = format!("{}{prefix}-{i}", self.id_prefix);
+            let id = format!("{}{prefix}-{next}", self.id_prefix);
+            *next += 1;
             if self.used_ids.insert(id.clone()) {
                 return id;
             }
-            i += 1;
         }
     }
     /// `base` (with the unique prefix) if free, else `base-2`, `base-3`…

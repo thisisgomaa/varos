@@ -28,7 +28,7 @@ pub(crate) fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         0 => {
             let getting_started = note(
                 ui,
-                "Works today: your Codex or Claude Code in Terminal can already open and edit this board through Bridge. Its work shows in orange.",
+                "Works today: your Codex or Claude Code in Terminal can already open and edit this board through Bridge. Its work shows in violet.",
                 true,
             );
             if getting_started {

@@ -19,7 +19,7 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
     let mut open = true;
     let screen = ctx.content_rect();
     let body_height = (screen.height() - 160.0).clamp(80.0, 430.0);
-    let categories: Vec<_> = PREF_CATEGORIES.iter().copied().chain(["AI"]).collect();
+    let categories: Vec<_> = PREF_CATEGORIES.iter().copied().chain((!crate::varos::lite::ENABLED).then_some("AI")).collect();
     let categories = categories.as_slice();
     let cat = d.str(CATEGORY);
     let cat = categories.iter().find(|c| **c == cat).copied().unwrap_or(categories[0]);
@@ -113,6 +113,9 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
         // Reset is the user's edit of every preference, even one already at its default.
         for (k, v) in Prefs::default().to_json().as_object().cloned().unwrap_or_default() {
             set_field(d.dialog, d.draft, k, v);
+        }
+        if crate::varos::lite::ENABLED {
+            set_field(d.dialog, d.draft, crate::varos::lite::PREF_KEY.into(), json!("bottom"));
         }
     }
     app.ui.dialog = Some(dialog);

@@ -175,6 +175,17 @@ fn text_edit_limited_name(ui: &mut egui::Ui, d: &mut Dialog, key: &str, width: f
     let mut s = d.str(key);
     let id = ui.scope_id().with(("dlg-text", key));
     crate::widgets::take_dialog_focus(ui, id, &s);
+    // Varos Lite: the one field box.
+    if crate::varos::lite::ENABLED {
+        let (r, _) = crate::varos::lite::field::edit(ui, id, width + 14.0, egui::TextEdit::singleline(&mut s).char_limit(max_chars));
+        if r.changed() {
+            d.fields.insert(key.into(), Value::String(s));
+        }
+        return match name {
+            Some(name) => r.accessible_name(name),
+            None => crate::widgets::label_field(r, label),
+        };
+    }
     let r = egui::Frame::NONE
         .fill(t.input)
         .stroke(egui::Stroke::new(1.0, t.input_border))
@@ -209,7 +220,8 @@ pub(super) fn text_area_named(ui: &mut egui::Ui, d: &mut Dialog, key: &str, name
         .fill(t.input)
         .stroke(egui::Stroke::new(1.0, t.input_border))
         .corner_radius(egui::CornerRadius::same(VAROS_UI.control_radius))
-        .inner_margin(egui::Margin::symmetric(6, 3))
+        // Varos Lite: text starts where every field's does.
+        .inner_margin(egui::Margin::symmetric(if crate::varos::lite::ENABLED { 7 } else { 6 }, 3))
         .show(ui, |ui| {
             crate::theme::strong_selected_text(ui);
             ui.add(egui::TextEdit::multiline(&mut s).frame(egui::Frame::NONE).desired_width(width).desired_rows(rows))
@@ -886,8 +898,10 @@ pub(super) fn bleed(ui: &mut egui::Ui, d: &mut Dialog, unit: vectorcraft_doc::Un
                 }
             });
         }
+        // Varos Lite: on the fields' line.
+        let down = if crate::varos::lite::ENABLED { ui.min_rect().height() - 24.0 } else { 15.0 };
         ui.vertical(|ui| {
-            ui.add_space(15.0);
+            ui.add_space(down);
             let tip = if linked { tl!("Make the bleed values differ") } else { tl!("Make all bleed settings the same") };
             if crate::widgets::icon_button(ui, if linked { "link" } else { "link-2-off" }, tip, linked, 24.0).clicked() {
                 d.fields.insert("bleedLinked".into(), json!(!linked));

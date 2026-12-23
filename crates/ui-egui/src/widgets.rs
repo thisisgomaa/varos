@@ -43,6 +43,13 @@ pub fn icon_button(ui: &mut Ui, icon: &str, tip: &str, selected: bool, size: f32
     paint_icon_button(ui, resp, icon, tip, selected)
 }
 
+// Varos: the compact Properties controls and wide colour picker use a three-point radius.
+fn control_radius(ui: &Ui) -> u8 {
+    use crate::varos::lite::details::selection;
+    crate::varos::picker::compact_control_radius(ui)
+        .unwrap_or_else(|| if selection::compact_controls(ui) { selection::CONTROL_RADIUS } else { VAROS_CONTROLS.control_radius })
+}
+
 /// [`icon_button`] drawn for a response the caller made (its own id or sense).
 pub fn paint_icon_button(ui: &mut Ui, resp: Response, icon: &str, tip: &str, selected: bool) -> Response {
     let t = Tokens::get(ui.ctx());
@@ -55,7 +62,7 @@ pub fn paint_icon_button(ui: &mut Ui, resp: Response, icon: &str, tip: &str, sel
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(VAROS_CONTROLS.control_radius), bg);
+    ui.painter().rect_filled(rect, CornerRadius::same(control_radius(ui)), bg);
     let pad = (size * 0.2).round();
     icons::paint(ui, icon, rect.shrink(pad), if selected { t.text_strong } else { t.icon });
     resp.widget_info(|| icon_button_info(ui.is_enabled(), selected, tl!(tip)));
@@ -67,12 +74,14 @@ fn panel_label_size(ui: &Ui) -> f32 {
     if ui.stack().iter().any(|node| node.tags().contains("shell-panel")) { VAROS_CONTROLS.control_font } else { VAROS_CONTROLS.legacy_control_font }
 }
 
+use crate::varos::lite::field as varos_field; // Varos Lite: the one field box (each hook is inert elsewhere).
+
 /// Small flat text button (Quick Actions style).
 pub fn flat_button(ui: &mut Ui, text: &str, width: f32) -> Response {
     let t = Tokens::get(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(vec2(width, VAROS_CONTROLS.control_height), Sense::click());
     let rect = rect.shrink2(vec2(0.0, 0.5));
-    ui.painter().rect_filled(rect, CornerRadius::same(VAROS_CONTROLS.control_radius), t.button);
+    ui.painter().rect_filled(rect, CornerRadius::same(control_radius(ui)), t.button);
     flat_fill(ui, rect, &resp);
     ui.painter().with_clip_rect(rect).text(
         rect.center(),
@@ -92,7 +101,7 @@ pub fn flat_button_fit(ui: &mut Ui, text: &str, min_width: f32) -> Response {
     let width = (galley.size().x + 24.0).max(min_width);
     let (rect, resp) = ui.allocate_exact_size(vec2(width, VAROS_CONTROLS.control_height), Sense::click());
     let rect = rect.shrink2(vec2(0.0, 0.5));
-    ui.painter().rect_filled(rect, CornerRadius::same(VAROS_CONTROLS.control_radius), t.button);
+    ui.painter().rect_filled(rect, CornerRadius::same(control_radius(ui)), t.button);
     flat_fill(ui, rect, &resp);
     ui.painter().with_clip_rect(rect).text(
         rect.center(),
@@ -125,7 +134,7 @@ pub fn split_button_named(ui: &mut Ui, text: &str, arrow_tip: &str, width: f32) 
     let arrow_rect = Rect::from_min_max(pos2(split, rect.top()), rect.max);
     let main = ui.interact(main_rect, ui.scope_id().with((text, "split")), Sense::click());
     let arrow = ui.interact(arrow_rect, ui.scope_id().with((text, "split-arrow")), Sense::click());
-    ui.painter().rect_filled(rect, CornerRadius::same(VAROS_CONTROLS.control_radius), t.button);
+    ui.painter().rect_filled(rect, CornerRadius::same(control_radius(ui)), t.button);
     flat_fill(ui, main_rect, &main);
     flat_fill(ui, arrow_rect, &arrow);
     ui.painter().vline(split, rect.y_range().shrink(5.0), Stroke::new(1.0, t.panel));
@@ -149,9 +158,9 @@ pub fn split_button_named(ui: &mut Ui, text: &str, arrow_tip: &str, width: f32) 
 fn flat_fill(ui: &Ui, rect: Rect, resp: &Response) {
     let t = Tokens::get(ui.ctx());
     if resp.is_pointer_button_down_on() {
-        ui.painter().rect_filled(rect, CornerRadius::same(VAROS_CONTROLS.control_radius), t.tool_active);
+        ui.painter().rect_filled(rect, CornerRadius::same(control_radius(ui)), t.tool_active);
     } else if resp.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(VAROS_CONTROLS.control_radius), t.hover);
+        ui.painter().rect_filled(rect, CornerRadius::same(control_radius(ui)), t.hover);
     }
 }
 
@@ -174,7 +183,7 @@ pub(crate) fn primary_button_width(ui: &mut Ui, text: &str, min_width: f32) -> R
 /// Returns its response with the enabled state and screen-reader name preserved.
 fn primary_button_sized(ui: &mut Ui, text: &str, enabled: bool, min_width: f32) -> Response {
     let t = Tokens::get(ui.ctx());
-    let fg = if enabled { VAROS_ACCENT_ON } else { t.text_disabled };
+    let fg = if enabled { crate::varos::lite::primary_colors(true, false).map_or(VAROS_ACCENT_ON, |c| c.1) } else { t.text_disabled }; // Varos Lite
     let galley = ui.painter().layout_no_wrap(tl!(text).to_string(), theme::semibold(panel_label_size(ui)), fg);
     let w = galley.size().x + 32.0;
     let (rect, resp) =
@@ -184,6 +193,8 @@ fn primary_button_sized(ui: &mut Ui, text: &str, enabled: bool, min_width: f32) 
         (true, true) => t.accent,
         (true, false) => t.accent_strong,
     };
+    // Varos Lite: the light call-to-action of the Lite chrome, not the accent.
+    let (bg, fg) = crate::varos::lite::primary_colors(enabled, resp.hovered()).unwrap_or((bg, fg));
     ui.painter().rect_filled(rect, CornerRadius::same(VAROS_CONTROLS.control_radius), bg);
     if !enabled {
         ui.painter().rect_stroke(
@@ -432,6 +443,7 @@ fn unit_field(
     let shown = value.map(|v| unit.format(v)).unwrap_or_default();
     take_dialog_focus(ui, id, &shown);
     let (mut buf, commit, resp, rect) = recessed_text(ui, id, &shown, width, 1, label, name);
+    varos_field::mixed(ui, &resp, value.is_none(), &buf); // Varos Lite
     select_all_on_focus(ui, &resp, &buf);
     // ↑/↓ and the wheel step in the field's unit; a drag on its label scrubs it.
     let typed = typed_unit(ui.ctx(), unit);
@@ -513,9 +525,11 @@ fn step_value(
     // Each press and each turn of whole notches in the order they came: its modifiers and size from
     // [`STEPS`], and how many steps up (down when negative).
     let mut steps: Vec<(egui::Modifiers, f64, f64)> = Vec::new();
+    let own_step = varos_field::step(ui); // Varos Lite: 1, or what the stepper arrows stepped by.
     ui.input_mut(|i| {
         i.events.retain(|e| {
             let (Event::Key { modifiers, .. } | Event::MouseWheel { modifiers, .. }) = e else { return true };
+            let modifiers = &varos_field::step_modifiers(*modifiers); // Varos Lite
             let Some(&(mods, size)) = STEPS.iter().find(|(m, _)| modifiers.matches_logically(*m)) else { return true };
             let n = match e {
                 Event::Key { key: Key::ArrowUp, pressed: true, .. } => 1.0,
@@ -534,7 +548,7 @@ fn step_value(
                 _ => return true,
             };
             if n != 0.0 {
-                steps.push((mods, size, n));
+                steps.push((mods, size * own_step, n));
             }
             false
         });
@@ -785,7 +799,9 @@ fn recessed_text(
     // The box is exactly as tall as the other controls of a row (26 points a line), its text
     // centred in it: a frame around the text came out a point taller and stood out next to
     // spinners and dropdowns (#900).
-    let simple = ui.stack().iter().any(|node| node.tags().contains("shell-panel"));
+    // Varos: Lite's compact Properties uses its own field proportions and optional prefix.
+    use crate::varos::lite::details::selection;
+    let simple = crate::varos::lite::ENABLED || ui.stack().iter().any(|node| node.tags().contains("shell-panel"));
     let height = if simple { VAROS_CONTROLS.control_height } else { 26.0 } + 16.0 * (rows.max(1) - 1) as f32;
     let layout = if rows > 1 { egui::Layout::top_down(egui::Align::Min) } else { egui::Layout::left_to_right(egui::Align::Center) };
     let (rect, resp) = ui
@@ -794,12 +810,14 @@ fn recessed_text(
             let rect = ui.max_rect();
             ui.painter().rect(
                 rect,
-                VAROS_CONTROLS.control_radius,
-                t.input,
-                Stroke::new(1.0, if editing { t.accent } else { t.input_border }),
+                control_radius(ui),
+                varos_field::fill(ui, rect, &t),
+                Stroke::new(1.0, if editing { varos_field::focus(&t) } else { t.input_border }),
                 StrokeKind::Inside,
             );
-            let margin = egui::Margin { left: 7, right: 7, top: if rows > 1 { 4 } else { 0 }, bottom: 0 };
+            let prefix = selection::paint_prefix(ui, rect, &t);
+            let right = varos_field::right(ui, id, rect);
+            let margin = egui::Margin { left: varos_field::PAD + prefix, right, top: if rows > 1 { 4 } else { 0 }, bottom: 0 };
             let resp = egui::Frame::NONE
                 .inner_margin(margin)
                 .show(ui, |ui| {
@@ -809,8 +827,8 @@ fn recessed_text(
                         edit.id(id)
                             .frame(egui::Frame::NONE)
                             .margin(egui::Margin::ZERO)
-                            .desired_width(width - 14.0)
-                            .font(egui::FontId::proportional(panel_label_size(ui)))
+                            .desired_width((width - 7.0 - f32::from(prefix) - f32::from(right)).max(1.0))
+                            .font(egui::FontId::proportional(varos_field::font(panel_label_size(ui))))
                             .text_color(t.text_strong),
                     )
                 })
@@ -840,7 +858,8 @@ pub fn text_field_named(ui: &mut Ui, id: impl std::hash::Hash, name: Option<&str
     let label = take_previous_label(ui);
     let id = id_with(ui.scope_id(), id);
     let shown = value.unwrap_or_default();
-    let (buf, commit, _, _) = recessed_text(ui, id, shown, width, rows, label, name);
+    let (buf, commit, resp, _) = recessed_text(ui, id, shown, width, rows, label, name);
+    varos_field::mixed(ui, &resp, value.is_none(), &buf); // Varos Lite
     (commit && buf.trim() != shown).then(|| buf.trim().to_string())
 }
 
@@ -995,12 +1014,13 @@ fn bounded_field(
     let shown = value.map(show).unwrap_or_default();
     take_dialog_focus(ui, id, &shown);
     let (mut buf, commit, resp, rect) = recessed_text(ui, id, &shown, width, 1, label, name);
+    varos_field::mixed(ui, &resp, value.is_none(), &buf); // Varos Lite
     select_all_on_focus(ui, &resp, &buf);
     // ↑/↓ and the wheel step at the field's precision (a count ignores Ctrl/Cmd's tenth); a drag on
     // its label scrubs it.
     let decimals = decimals.min(6) as i32;
     let stepped = step_value(ui, &resp, &mut buf, bounds, (read, show), step).map(|v| round_to(v, decimals));
-    let scrubbed = scrub::field(ui, id, rect, &buf, value, decimals, bounds);
+    let scrubbed = scrub::field_stepped(ui, id, rect, &buf, value, decimals, bounds, step);
     if commit && buf != shown { read(&buf) } else { stepped.or(scrubbed).filter(|&v| Some(v) != value) }
 }
 
@@ -1349,21 +1369,32 @@ pub(crate) fn combo_named<R>(
 ) -> Option<R> {
     let t = Tokens::get(ui.ctx());
     let label = take_previous_label(ui);
+    let inset = if crate::varos::lite::ENABLED { 0.0 } else { 4.0 }; // Varos Lite: the button is the box.
     egui::Frame::NONE
-        .fill(t.input)
-        .stroke(Stroke::new(1.0, t.input_border))
-        .corner_radius(CornerRadius::same(VAROS_CONTROLS.control_radius))
+        .fill(varos_field::outer(t.input))
+        .stroke(Stroke::new(inset / 4.0, t.input_border))
+        .corner_radius(CornerRadius::same(control_radius(ui)))
         .show(ui, |ui| {
             if searchable {
-                return searchable_combo(ui, id_with(ui.scope_id(), id), label, name, current, width - 4.0, list);
+                return searchable_combo(ui, id_with(ui.scope_id(), id), label, name, current, width - inset, list);
             }
             let button_id = combo_button_id(ui, &id);
             let enter_for_combo = ui.memory(|m| m.has_focus(button_id)) || egui::ComboBox::is_open(ui.ctx(), button_id);
-            let response = egui::ComboBox::from_id_salt(HashOnly(&id))
+            let combo = egui::ComboBox::from_id_salt(HashOnly(&id))
                 .selected_text(egui::RichText::new(current).size(VAROS_CONTROLS.panel_body_font))
-                .width(width - 4.0)
-                .height(ui.spacing().combo_height)
-                .show_ui(ui, list);
+                .width(width - inset)
+                .height(ui.spacing().combo_height);
+            // Varos Lite: exactly as wide as asked, with Lite's arrow.
+            let combo = if crate::varos::lite::ENABLED {
+                ui.set_max_width(width);
+                combo.truncate().icon(|ui, rect, _, open| crate::varos::theme::lite_appearance::arrow(ui, rect, open))
+            } else {
+                combo
+            };
+            let response = combo.show_ui(ui, |ui| {
+                crate::varos::theme::lite_appearance::menu(ui);
+                list(ui)
+            });
             // The button or open list handles Enter before the modal can accept it.
             if enter_for_combo {
                 ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
@@ -1396,7 +1427,7 @@ fn searchable_combo<R>(
 ) -> Option<R> {
     let popup = id.with("popup");
     let open = egui::Popup::is_id_open(ui.ctx(), popup);
-    let pad = ui.spacing().button_padding;
+    let pad = if crate::varos::lite::ENABLED { vec2(f32::from(varos_field::PAD), 0.0) } else { ui.spacing().button_padding }; // Varos Lite
     let icon = Vec2::splat(ui.spacing().icon_width);
     let galley = egui::WidgetText::from(egui::RichText::new(current).size(VAROS_CONTROLS.panel_body_font)).into_galley(
         ui,
@@ -1405,6 +1436,7 @@ fn searchable_combo<R>(
         egui::TextStyle::Button,
     );
     let height = (galley.size().y.max(icon.y) + 2.0 * pad.y).max(ui.spacing().interact_size.y);
+    let height = if crate::varos::lite::ENABLED { varos_field::HEIGHT } else { height }; // Varos Lite
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     // Screen readers get what egui's combo box gives them: its role and the text it shows.
     resp.widget_info(|| egui::WidgetInfo {
@@ -1415,17 +1447,25 @@ fn searchable_combo<R>(
     let resp = name_field(label_field(resp, label), name);
     if ui.is_rect_visible(rect) {
         let v = if open { ui.visuals().widgets.open } else { *ui.style().interact(&resp) };
-        ui.painter().rect(rect.expand(v.expansion), v.corner_radius, v.weak_bg_fill, v.bg_stroke, StrokeKind::Inside);
+        if crate::varos::lite::ENABLED {
+            varos_field::paint(ui, rect, open || resp.has_focus());
+        } else {
+            ui.painter().rect(rect.expand(v.expansion), v.corner_radius, v.weak_bg_fill, v.bg_stroke, StrokeKind::Inside);
+        }
         let inner = rect.shrink2(pad);
         ui.painter().galley(egui::Align2::LEFT_CENTER.align_size_within_rect(galley.size(), inner).min, galley, v.text_color());
-        // egui's combo arrow: a downward triangle.
-        let arrow =
-            Rect::from_center_size(egui::Align2::RIGHT_CENTER.align_size_within_rect(icon, inner).center(), vec2(icon.x * 0.7, icon.y * 0.45));
-        ui.painter().add(egui::Shape::convex_polygon(
-            vec![arrow.left_top(), arrow.right_top(), arrow.center_bottom()],
-            v.fg_stroke.color,
-            Stroke::NONE,
-        ));
+        if crate::varos::lite::ENABLED {
+            crate::varos::theme::lite_appearance::arrow(ui, Rect::from_center_size(pos2(rect.right() - 11.0, rect.center().y), icon), open);
+        } else {
+            // egui's combo arrow: a downward triangle.
+            let arrow =
+                Rect::from_center_size(egui::Align2::RIGHT_CENTER.align_size_within_rect(icon, inner).center(), vec2(icon.x * 0.7, icon.y * 0.45));
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![arrow.left_top(), arrow.right_top(), arrow.center_bottom()],
+                v.fg_stroke.color,
+                Stroke::NONE,
+            ));
+        }
     }
     // It opens below the button, or above it when there is more room there, and the list gets
     // the room left (the popup's frame aside).
@@ -1516,6 +1556,7 @@ pub fn menu_scroll<R>(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui) -> R) -> R
     let room = menu_room(floor, ui.next_widget_position().y);
     ui.scope(|ui| {
         ui.spacing_mut().scroll = list_scroll_style();
+        crate::varos::theme::lite_appearance::menu(ui); // Varos shared menu rows.
         // The minimum lets the list grow past a popup's default 400 pt size; it still shrinks to
         // its items when they need less.
         egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, add_contents).inner
@@ -1621,13 +1662,15 @@ pub fn opacity_blend(
         dim_label(ui, "Opacity:");
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_enabled_ui(enabled, |ui| {
-            if let Some(o) = range_field(ui, (id, "opacity"), opacity.map(|o| o as f64 * 100.0), 0.0..=100.0, "%", 0, 50.0) {
+            // Varos Lite: the slider's chevron is in the field's own box.
+            let width = if crate::varos::lite::ENABLED { 72.0 } else { 50.0 };
+            let field = |ui: &mut Ui| range_field(ui, (id, "opacity"), opacity.map(|o| o as f64 * 100.0), 0.0..=100.0, "%", 0, width);
+            if let Some(o) = varos_field::reserve(ui, true, 1.0, field) {
                 edit = Some(TransparencyEdit::Opacity(o, Live::Released));
             }
         });
-        let (r, resp) = ui.allocate_exact_size(vec2(18.0, 26.0), if enabled { Sense::click() } else { Sense::hover() });
-        ui.painter().rect_stroke(r, VAROS_CONTROLS.control_radius, Stroke::new(1.0, t.input_border), StrokeKind::Inside);
-        icons::paint(ui, "chevron-right", r.shrink2(vec2(3.0, 7.0)), if enabled { t.icon } else { t.text_disabled });
+        let inside = if crate::varos::lite::ENABLED { ui.add_enabled_ui(enabled, |ui| varos_field::chevron(ui)).inner } else { None };
+        let resp = inside.map_or_else(|| opacity_chevron(ui, enabled, &t), |(resp, _)| resp);
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled && ui.is_enabled(), tl!("Opacity")));
         egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
             let mut o = opacity.unwrap_or(1.0) * 100.0;
@@ -1643,6 +1686,14 @@ pub fn opacity_blend(
         });
     });
     edit
+}
+
+/// The chevron beside [`opacity_blend`]'s field (a function so that Varos Lite can put it inside).
+fn opacity_chevron(ui: &mut Ui, enabled: bool, t: &Tokens) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(18.0, 26.0), if enabled { Sense::click() } else { Sense::hover() });
+    ui.painter().rect_stroke(r, VAROS_CONTROLS.control_radius, Stroke::new(1.0, t.input_border), StrokeKind::Inside);
+    icons::paint(ui, "chevron-right", r.shrink2(vec2(3.0, 7.0)), if enabled { t.icon } else { t.text_disabled });
+    resp
 }
 
 /// The 3×3 reference point locator: nine squares, the eight outer ones joined by a line around
@@ -1979,7 +2030,8 @@ pub fn spin_field_auto_named(
 ) -> Option<SpinPick> {
     let label = take_previous_label(ui);
     spin_generic(ui, label, value, auto, width, step, min, presets, &|v| unit.format(v), &mut |ui, fw, label| {
-        unit_field(ui, id, label, name, value, unit, fw, false, min..=f64::INFINITY)
+        let max = unit.to_pt(unit.from_pt(varos_field::take_max(ui))); // Varos Lite
+        unit_field(ui, id, label, name, value, unit, fw, false, min..=max)
     })
 }
 
@@ -2018,7 +2070,7 @@ pub fn spin_plain_named(
     let value = value.into();
     let fmt = |v: f64| format!("{v}{suffix}");
     spin_generic(ui, label, value, None, width, step, min, presets, &fmt, &mut |ui, fw, label| {
-        bounded_field(ui, id, label, name, value, suffix, decimals, fw, &(min..=f64::INFINITY), None)
+        bounded_field(ui, id, label, name, value, suffix, decimals, fw, &(min..=varos_field::take_max(ui)), None) // Varos Lite: a maximum
     })
     .and_then(SpinPick::value)
 }
@@ -2038,6 +2090,10 @@ fn spin_generic(
     fmt: &dyn Fn(f64) -> String,
     field: &mut SpinField<'_>,
 ) -> Option<SpinPick> {
+    // Varos Lite: one box with the presets' chevron in it; ↑/↓, the wheel and a drag step it.
+    if crate::varos::lite::ENABLED {
+        return varos_field::spinner(ui, (step, min), value, auto, presets, fmt, |ui| field(ui, width, label));
+    }
     let t = Tokens::get(ui.ctx());
     let mut out = None;
     let h = 26.0;
@@ -2497,7 +2553,9 @@ pub fn hex_field(ui: &mut Ui, id: impl std::hash::Hash, hex: &str) -> Option<Str
 pub fn hex_field_named(ui: &mut Ui, id: impl std::hash::Hash, name: Option<&str>, hex: &str) -> Option<String> {
     let t = Tokens::get(ui.ctx());
     let label = take_previous_label(ui);
-    ui.label(egui::RichText::new("#").size(VAROS_CONTROLS.heading_font).color(t.text));
+    if !crate::varos::lite::ENABLED {
+        ui.label(egui::RichText::new("#").size(VAROS_CONTROLS.heading_font).color(t.text));
+    }
     let id = id_with(ui.scope_id(), id);
     let editing = ui.memory(|m| m.has_focus(id));
     // Until the user types into it, the field shows `hex` as it is now, also while it has the
@@ -2511,27 +2569,34 @@ pub fn hex_field_named(ui: &mut Ui, id: impl std::hash::Hash, name: Option<&str>
         select_all(ui, id, &buf);
     }
     let kept = shift_enter_keeps_focus(ui, id);
-    let resp = egui::Frame::NONE
-        .fill(t.input)
-        .stroke(Stroke::new(1.0, if editing { t.accent } else { t.input_border }))
-        .corner_radius(VAROS_CONTROLS.control_radius)
-        .inner_margin(egui::Margin::symmetric(6, 4))
-        .show(ui, |ui| {
-            // As tall as the other fields (26 points with the margin), whatever the font's line
-            // height: egui 0.37 gives a TextEdit the theme's interact height, so lower it here too.
-            ui.spacing_mut().interact_size.y = 18.0;
-            ui.set_height(18.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut buf)
-                    .id(id)
-                    .frame(egui::Frame::NONE)
-                    .desired_width(62.0)
-                    .char_limit(7)
-                    .font(egui::FontId::proportional(panel_label_size(ui)))
-                    .text_color(t.text_strong),
-            )
-        })
-        .inner;
+    // Varos Lite: the # is in the one field box.
+    let resp = if crate::varos::lite::ENABLED {
+        use crate::varos::lite::details::selection::{Prefix, prefixed};
+        let text = egui::TextEdit::singleline(&mut buf).char_limit(7);
+        prefixed(ui, Prefix::Letter("#"), |ui| varos_field::edit(ui, id, 92.0, text)).0
+    } else {
+        egui::Frame::NONE
+            .fill(t.input)
+            .stroke(Stroke::new(1.0, if editing { t.accent } else { t.input_border }))
+            .corner_radius(VAROS_CONTROLS.control_radius)
+            .inner_margin(egui::Margin::symmetric(6, 4))
+            .show(ui, |ui| {
+                // As tall as the other fields (26 points with the margin), whatever the font's line
+                // height: egui 0.37 gives a TextEdit the theme's interact height, so lower it here too.
+                ui.spacing_mut().interact_size.y = 18.0;
+                ui.set_height(18.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut buf)
+                        .id(id)
+                        .frame(egui::Frame::NONE)
+                        .desired_width(62.0)
+                        .char_limit(7)
+                        .font(egui::FontId::proportional(panel_label_size(ui)))
+                        .text_color(t.text_strong),
+                )
+            })
+            .inner
+    };
     let resp = name_field(label_field(resp, label), name);
     let commit = (resp.lost_focus() || kept) && buf != hex;
     let focused = ui.memory(|m| m.has_focus(id));
@@ -2558,6 +2623,14 @@ pub fn swatch_tile(ui: &Ui, rect: Rect, paint: &Paint, selected: bool, hovered: 
 pub fn search_field(ui: &mut Ui, id: egui::Id, hint: &str) -> String {
     let t = Tokens::get(ui.ctx());
     let mut query: String = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    // Varos Lite: the one field box.
+    if crate::varos::lite::ENABLED {
+        let text = egui::TextEdit::singleline(&mut query).hint_text(egui::RichText::new(tl!(hint)).italics());
+        let width = ui.available_width();
+        varos_field::edit(ui, id.with("edit"), width, text);
+        ui.data_mut(|d| d.insert_temp(id, query.clone()));
+        return query;
+    }
     egui::Frame::NONE
         .fill(t.input)
         .stroke(Stroke::new(1.0, t.input_border))
@@ -2642,22 +2715,27 @@ pub fn opt_field_named(ui: &mut Ui, id: impl std::hash::Hash, name: Option<&str>
     }
     let kept = shift_enter_keeps_focus(ui, id);
     let enabled = ui.is_enabled();
-    let framed = egui::Frame::NONE
-        .fill(t.input)
-        .stroke(Stroke::new(1.0, if editing { t.accent } else { t.input_border }))
-        .corner_radius(CornerRadius::same(VAROS_CONTROLS.control_radius))
-        .inner_margin(egui::Margin::symmetric(4, 4))
-        .show(ui, |ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut buf)
-                    .id(id)
-                    .frame(egui::Frame::NONE)
-                    .desired_width(width - 10.0)
-                    .font(egui::FontId::proportional(panel_label_size(ui)))
-                    .text_color(if enabled { t.text_strong } else { t.text_disabled }),
-            )
-        });
-    let resp = framed.inner;
+    // Varos Lite: the one field box.
+    let (resp, rect) = if crate::varos::lite::ENABLED {
+        varos_field::edit(ui, id, width, egui::TextEdit::singleline(&mut buf))
+    } else {
+        let framed = egui::Frame::NONE
+            .fill(t.input)
+            .stroke(Stroke::new(1.0, if editing { t.accent } else { t.input_border }))
+            .corner_radius(CornerRadius::same(VAROS_CONTROLS.control_radius))
+            .inner_margin(egui::Margin::symmetric(4, 4))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut buf)
+                        .id(id)
+                        .frame(egui::Frame::NONE)
+                        .desired_width(width - 10.0)
+                        .font(egui::FontId::proportional(panel_label_size(ui)))
+                        .text_color(if enabled { t.text_strong } else { t.text_disabled }),
+                )
+            });
+        (framed.inner, framed.response.rect)
+    };
     let resp = name_field(label_field(resp, label), name);
     select_all_on_focus(ui, &resp, &buf);
     // ↑/↓ and the wheel step a value (an empty field stays empty); a drag on its label scrubs it.
@@ -2670,7 +2748,7 @@ pub fn opt_field_named(ui: &mut Ui, id: impl std::hash::Hash, name: Option<&str>
         (|b: &str| Some(unit.from_pt(unit.parse(&decimal_point(b))?)), |v| unit.number(unit.to_pt(v))),
         None,
     );
-    let scrubbed = scrub::field(ui, id, framed.response.rect, &buf, value.map(|v| unit.from_pt(v)), STEP_DECIMALS, &lengths);
+    let scrubbed = scrub::field(ui, id, rect, &buf, value.map(|v| unit.from_pt(v)), STEP_DECIMALS, &lengths);
     let focused = ui.memory(|m| m.has_focus(id));
     ui.data_mut(|d| {
         d.insert_temp(id, buf.clone());
@@ -2931,7 +3009,7 @@ pub fn tab_bar(ui: &mut Ui, tabs: &[&str], current: usize) -> Option<usize> {
                 ui.painter().rect_filled(
                     Rect::from_min_max(pos2(rect.left(), rect.bottom() - VAROS_CONTROLS.tab_underline), rect.right_bottom()),
                     CornerRadius::same(1),
-                    t.accent,
+                    if crate::varos::lite::ENABLED { t.text_strong } else { t.accent }, // Varos Lite
                 );
             }
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), sel, tl!(tab)));
@@ -2947,7 +3025,8 @@ pub fn tab_bar(ui: &mut Ui, tabs: &[&str], current: usize) -> Option<usize> {
 /// accent-filled when `selected`. Returns clicked.
 pub fn orientation_button(ui: &mut Ui, landscape: bool, selected: bool, tip: &str) -> bool {
     let t = Tokens::get(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+    // Varos Lite: as tall as the fields.
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(if crate::varos::lite::ENABLED { 24.0 } else { 26.0 }), Sense::click());
     if resp.hovered() && !selected {
         ui.painter().rect_filled(rect, CornerRadius::same(VAROS_CONTROLS.control_radius), t.hover);
     }
@@ -3031,10 +3110,10 @@ pub fn region_texture(
 fn chevron_cell(ui: &mut Ui, h: f32) -> Response {
     let t = Tokens::get(ui.ctx());
     let (dr, dresp) = ui.allocate_exact_size(vec2(20.0, h), Sense::click());
-    ui.painter().rect_filled(dr, CornerRadius { nw: 0, sw: 0, ne: VAROS_CONTROLS.control_radius, se: VAROS_CONTROLS.control_radius }, t.input);
+    ui.painter().rect_filled(dr, CornerRadius { nw: 0, sw: 0, ne: control_radius(ui), se: control_radius(ui) }, t.input);
     ui.painter().rect_stroke(
         dr,
-        CornerRadius { nw: 0, sw: 0, ne: VAROS_CONTROLS.control_radius, se: VAROS_CONTROLS.control_radius },
+        CornerRadius { nw: 0, sw: 0, ne: control_radius(ui), se: control_radius(ui) },
         Stroke::new(1.0, t.input_border),
         StrokeKind::Inside,
     );
@@ -3058,6 +3137,10 @@ pub fn text_presets(ui: &mut Ui, id: impl std::hash::Hash, value: &str, presets:
 
 /// [`text_presets`] for a row whose heading names it instead of an adjacent label widget.
 pub fn text_presets_named(ui: &mut Ui, id: impl std::hash::Hash, name: Option<&str>, value: &str, presets: &[&str], width: f32) -> Option<String> {
+    // Varos Lite: the chevron is in the field's box.
+    if crate::varos::lite::ENABLED {
+        return varos_field::text_presets(ui, value, presets, |ui| text_field_named(ui, &id, name, Some(value), width, 1));
+    }
     let mut out = None;
     ui.scope(|ui| {
         // The field and the chevron share a border.
@@ -3140,7 +3223,8 @@ pub(crate) mod accessibility_tests {
             "Delete Brush",
             "Swap Fill and Stroke (Shift+X)",
             "Graphic Style",
-            "Step up or down",
+            // Varos Lite has no stepper: ↑/↓ and a drag step its fields.
+            if crate::varos::lite::ENABLED { "Presets" } else { "Step up or down" },
             "Presets",
             "Opacity",
         ] {
@@ -3555,6 +3639,11 @@ pub(crate) mod look_tests {
             }
         }
         boxes.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
+        if crate::varos::lite::ENABLED {
+            // Varos Lite: one box, with the chevron in it and no stepper.
+            assert!(boxes.len() == 1 && boxes[0].size() == vec2(100.0, 24.0), "{boxes:?}");
+            return;
+        }
         assert_eq!(boxes.len(), 3, "{boxes:?}");
         for b in &boxes {
             assert_eq!((b.min.y, b.height()), (boxes[0].min.y, 26.0), "all as tall as the row: {boxes:?}");

@@ -185,7 +185,7 @@ impl Session {
 
     /// Re-point the active item after an edit of `ids` changed its stack (`None` drops it). Edits
     /// of other objects leave it alone.
-    fn remap_appearance_item(&mut self, ids: &[NodeId], f: impl FnOnce(usize) -> Option<usize>) {
+    pub(super) fn remap_appearance_item(&mut self, ids: &[NodeId], f: impl FnOnce(usize) -> Option<usize>) {
         if let Some(a) = &mut self.active_appearance_item
             && a.objects.first().is_some_and(|o| ids.contains(o))
         {

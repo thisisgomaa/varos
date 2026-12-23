@@ -410,15 +410,21 @@ fn body(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
             dec = on.then_some(2);
         }
         let mut n = dec.unwrap_or(2);
-        if ui.add_enabled(on, egui::DragValue::new(&mut n).range(0..=MAX_DECIMALS)).changed() {
+        let field = ui.add_enabled(on, egui::DragValue::new(&mut n).range(0..=MAX_DECIMALS));
+        if field.changed() {
             dec = Some(n);
         }
+        // Varos Lite: it scrubs as every number does.
+        dec = crate::scrub::whole(ui, &field, n, MAX_DECIMALS).or(dec);
         d.fields.insert("decimals".into(), json!(dec));
         ui.add_space(12.0);
         widgets::dim_label(ui, tl!("Column Width:"));
         let mut w = d.fields.get("width").and_then(Value::as_u64).unwrap_or(7);
-        if ui.add(egui::DragValue::new(&mut w).range(0..=MAX_WIDTH)).changed() {
-            d.fields.insert("width".into(), json!(w));
+        let field = ui.add(egui::DragValue::new(&mut w).range(0..=MAX_WIDTH));
+        // Varos Lite: it scrubs as every number does.
+        let scrubbed = crate::scrub::whole(ui, &field, w, MAX_WIDTH);
+        if field.changed() || scrubbed.is_some() {
+            d.fields.insert("width".into(), json!(scrubbed.unwrap_or(w)));
         }
     });
     ui.add_space(6.0);

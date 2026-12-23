@@ -168,7 +168,7 @@ fn an_agents_work_lights_its_artboard_and_its_objects() {
     app.run("select.none", json!({})).unwrap();
     let r = request(&mut app, &tx, claude("s1"), "engine.execute", rect(10));
     let id = r["result"]["id"].as_u64().unwrap();
-    // The rectangle command selects what it draws: the person's selection wins over orange, so
+    // The rectangle command selects what it draws: the person's selection wins over violet, so
     // clear it to see the agent's outline.
     app.run("select.none", json!({})).unwrap();
     let f = presence(&mut app, std::time::Instant::now());
@@ -210,8 +210,8 @@ fn history_rows_name_the_agents_steps() {
     assert_eq!(rows[n - 1], None, "the person's rectangle");
     assert_eq!(rows[n], Some("Claude Code".to_string()));
     assert_eq!(rows[n + 1], Some("Claude Code 2".to_string()));
-    let orange = crate::varos::theme::AGENT;
-    assert_eq!(crate::varos::agents::history_icon(rows.get(n), egui::Color32::WHITE), orange);
+    let violet = crate::varos::theme::AGENT;
+    assert_eq!(crate::varos::agents::history_icon(rows.get(n), egui::Color32::WHITE), violet);
     assert_eq!(crate::varos::agents::history_icon(rows.first(), egui::Color32::WHITE), egui::Color32::WHITE);
 }
 

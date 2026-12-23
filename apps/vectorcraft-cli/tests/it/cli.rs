@@ -1,7 +1,9 @@
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use serde_json::{Value, json};
+
+use crate::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_vectorcraft-cli");
 

@@ -302,7 +302,8 @@ pub(crate) fn snapping_options(app: &mut VectorcraftApp, ui: &mut Ui) {
 /// selected that [`vectorcraft_tools::select::isolates`], it is Isolate Selected Object, which
 /// also isolates a path inside a group that Direct Selection selected. An envelope's contents
 /// get no button: the envelope's Edit Envelope and Edit Contents buttons show instead.
-fn isolation_button(app: &mut VectorcraftApp, ui: &mut Ui) {
+// Varos: shared with Lite's Control bar.
+pub(crate) fn isolation_button(app: &mut VectorcraftApp, ui: &mut Ui) {
     let Some(st) = app.session.active() else { return };
     let (icon, tip, id) = if st.isolation.is_some() {
         if st.doc.pattern_edit.is_some() {
@@ -2792,7 +2793,7 @@ pub(crate) fn control_contents(app: &mut VectorcraftApp, ui: &mut Ui, hosting: c
     let t = Tokens::get(ui.ctx());
     let layout = crate::varos::panel_system::control_bar::ControlLayout::of(hosting); // Varos: classic bar or hosted row
     // Gripper
-    if !crate::varos::shell::enabled(app) {
+    if !crate::varos::shell::enabled(app) && !crate::varos::lite::ENABLED {
         let (g, _) = ui.allocate_exact_size(vec2(6.0, 20.0), Sense::hover());
         for i in 0..5 {
             ui.painter().circle_filled(g.center_top() + vec2(0.0, 2.0 + i as f32 * 4.0), 0.9, t.text_disabled);
@@ -2933,7 +2934,7 @@ pub(crate) fn control_contents(app: &mut VectorcraftApp, ui: &mut Ui, hosting: c
 }
 
 pub(crate) fn control_link(app: &VectorcraftApp, ui: &mut Ui, label: &str, color: egui::Color32) -> egui::Response {
-    if crate::varos::shell::enabled(app) {
+    if crate::varos::shell::enabled(app) || crate::varos::lite::ENABLED {
         ui.add(egui::Label::new(egui::RichText::new(label).size(VAROS_UI.control_font).color(color)).sense(Sense::click()))
     } else {
         ui.link(egui::RichText::new(label).size(VAROS_UI.panel_body_font).color(color).underline())

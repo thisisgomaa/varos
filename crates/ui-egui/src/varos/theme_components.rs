@@ -90,13 +90,13 @@ pub(crate) const FOUNDATION: Foundation = Foundation {
     code_field_font: 12.0,
     button_padding: egui::vec2(6.0, 2.0),
     field_margin: 4,
-    box_radius: 8,
+    box_radius: if super::lite::ENABLED { 10 } else { 8 },
     ruler_font: 9.5,
     welcome_title_font: 26.0,
     about_title_font: 22.0,
     chip_radius: 11,
     preview_radius: 2,
-    checkbox_radius: 2,
+    checkbox_radius: if super::lite::ENABLED { 4 } else { 2 },
     card_radius: 10,
     inset_radius: 4,
     home_title_font: 20.0,
@@ -177,5 +177,34 @@ mod tests {
             }
         });
         out.textures_delta.clear();
+    }
+}
+
+/// Compact Lite controls share typography, corner treatments and overlay depths.
+/// Keep these independent of selected appearance and document units.
+pub(crate) mod compact {
+    use egui::{Color32, epaint::Shadow};
+
+    pub const CAPTION: f32 = super::FOUNDATION.control_font;
+    pub const LABEL: f32 = super::FOUNDATION.panel_body_font;
+    pub const BODY: f32 = super::FOUNDATION.legacy_control_font;
+    pub const TITLE: f32 = super::FOUNDATION.body_font;
+    pub const HEADING: f32 = super::FOUNDATION.panel_heading_font;
+    pub const ICON: u8 = 2;
+    pub const CHIP: u8 = CONTROL;
+    pub const CONTROL: u8 = super::FOUNDATION.control_radius;
+    pub const TOOL: u8 = CONTROL;
+    pub const HINT: u8 = 8;
+    pub const PILL: u8 = 9;
+    pub const POPUP: u8 = 10;
+    pub const PANEL: u8 = 11;
+    pub const WINDOW: u8 = 12;
+    pub const OUTLINE: u8 = 13;
+
+    pub fn popup_shadow() -> Shadow {
+        Shadow { offset: [0, 5], blur: 18, spread: 0, color: Color32::from_black_alpha(104) }
+    }
+    pub fn window_shadow() -> Shadow {
+        Shadow { offset: [0, 10], blur: 32, spread: 0, color: Color32::from_black_alpha(144) }
     }
 }

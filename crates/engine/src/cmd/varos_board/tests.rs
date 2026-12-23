@@ -165,3 +165,39 @@ fn new_board_uses_new_document_defaults_and_journals_creation_date() {
     assert_eq!(s.active().unwrap().doc.metadata.created, None);
     assert!(s.execute("file.newBoard", &json!({"created":"bad"})).is_err());
 }
+
+#[test]
+fn every_command_runs_on_a_document_whose_artboards_were_deleted() {
+    let mut failures = vec![];
+    for spec in command_specs() {
+        let mut s = Session::new();
+        s.execute("file.new", &json!({"width": 400, "height": 300, "artboards": 2})).unwrap();
+        art(&mut s);
+        s.execute("artboard.delete", &json!({"indices": [0, 1]})).unwrap();
+        assert!(s.active().unwrap().doc.artboards.is_empty());
+        if let Err(EngineError::Internal { cmd, msg }) = s.execute(spec.id, &json!({})) {
+            failures.push(format!("{cmd}: {msg}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn deleting_or_cutting_every_artboard_is_one_step_and_saves() {
+    for command in ["artboard.delete", "artboard.cut"] {
+        let mut s = Session::new();
+        s.execute("file.new", &json!({"width": 400, "height": 300, "artboards": 2})).unwrap();
+        s.execute("guide.add", &json!({"vertical": true, "pos": 100, "artboard": 0})).unwrap();
+        let before = s.active().unwrap().doc.clone();
+        s.execute(command, &json!({"indices": [0, 1]})).unwrap();
+        let doc = &s.active().unwrap().doc;
+        assert!(doc.artboards.is_empty() && doc.guides.is_empty(), "{command}");
+        assert!(vectorcraft_format::load(&vectorcraft_format::save(doc, false)).unwrap().artboards.is_empty());
+        // A new one lies at the origin.
+        s.execute("artboard.new", &json!({})).unwrap();
+        assert_eq!(s.active().unwrap().doc.artboards[0].rect.origin(), Point::ZERO);
+        s.execute("edit.undo", &json!({})).unwrap();
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert_eq!(s.active().unwrap().doc, before, "{command}");
+    }
+}

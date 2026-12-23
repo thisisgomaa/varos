@@ -225,6 +225,11 @@ pub fn open(app: &mut VectorcraftApp, p: &Value) -> Result<Value, String> {
         (None, Some((_, c))) => c,
         (None, None) => proxy_color(app, stroke),
     };
+    // Varos Lite shares the well popover. Recolor's nested picker has its own constructor.
+    if crate::varos::lite::ENABLED {
+        crate::varos::picker::open_command(app, stroke, artboard.map(|(i, _)| i), p.get("color").map(|_| color))?;
+        return Ok(Value::Null);
+    }
     let mut d = Dialog::new(
         KIND,
         json!({"stroke": stroke, "original": color_json(&color), "channel": Channel::default().id(), "webOnly": false, "swatches": false}),

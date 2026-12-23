@@ -400,7 +400,7 @@ fn artboard_tool_copy_and_paste_bring_every_selected_artboard() {
 }
 
 /// With the Artboard tool, Cut takes every selected artboard and the art on each away in one undo
-/// step, and leaves the other artboards and their art; it fails when every artboard is selected.
+/// step, and leaves the other artboards and their art; every artboard may go.
 #[test]
 fn artboard_tool_cut_removes_every_selected_artboard() {
     let mut s = session();
@@ -415,8 +415,10 @@ fn artboard_tool_cut_removes_every_selected_artboard() {
     assert_eq!((boards(&s), objects(&s)), before, "the cut is one undo step");
     assert!(objects(&s).contains(&a) && objects(&s).contains(&b));
     s.set_tool_option("selected", &json!([0, 1, 2]));
-    assert!(s.execute("edit.cut", &json!({})).is_err(), "every artboard");
-    assert_eq!(boards(&s), before.0);
+    s.execute("edit.cut", &json!({})).unwrap();
+    assert!(boards(&s).is_empty() && objects(&s).is_empty(), "every artboard");
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!((boards(&s), objects(&s)), before);
 }
 
 /// With the Artboard tool, Copy and Paste copy its artboard with the art on it (#446): Paste places
@@ -465,14 +467,16 @@ fn artboard_tool_copy_and_paste_artboards_with_their_art() {
 }
 
 /// With the Artboard tool, Cut takes its artboard and the art on it away in one undo step (#446),
-/// never the only artboard; pasting it back keeps its name.
+/// the only artboard too; pasting it back keeps its name.
 #[test]
 fn artboard_tool_cut_removes_the_artboard_and_its_art() {
     let mut s = session();
     let r = rect(&mut s);
     let outside = s.execute("shape.rectangle", &json!({"x": 2000, "y": 0, "width": 10, "height": 10})).unwrap()["id"].as_u64().unwrap();
     s.select_tool("artboard", ViewInfo::default()).unwrap();
-    assert!(s.execute("edit.cut", &json!({})).is_err(), "the only artboard");
+    s.execute("edit.cut", &json!({})).unwrap();
+    assert!(boards(&s).is_empty(), "the only artboard");
+    s.execute("edit.undo", &json!({})).unwrap();
     s.execute("artboard.new", &json!({"x": 1000, "y": 0, "width": 100, "height": 100})).unwrap();
     s.set_tool_option("active", &json!(0));
     s.execute("edit.cut", &json!({})).unwrap();

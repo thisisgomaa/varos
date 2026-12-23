@@ -209,6 +209,10 @@ fn registered(panel: &str) -> Result<&'static str, String> {
 
 /// Is panel `panel` open (in the dock or floating)?
 pub(crate) fn is_open(ui: &UiState, panel: &str) -> bool {
+    // Varos Lite: a library is open while it has a box, behind another tab too.
+    if let Some(shown) = crate::varos::lite::shown_panels(ui) {
+        return shown.iter().any(|p| p == panel);
+    }
     // Varos: the panel workspace answers for its own panels while it presents the editor.
     if let Some(open) = crate::varos::panel_system::library_open(ui, panel) {
         return open;
@@ -218,6 +222,10 @@ pub(crate) fn is_open(ui: &UiState, panel: &str) -> bool {
 
 /// The open library panels.
 fn open_panels(ui: &UiState) -> Vec<String> {
+    // Varos Lite: the libraries with a box.
+    if let Some(shown) = crate::varos::lite::shown_panels(ui) {
+        return shown.iter().filter(|p| p.starts_with(PREFIX)).cloned().collect();
+    }
     // Varos: the panel workspace owns its panels while it presents the editor.
     if let Some(open) = crate::varos::panel_system::open_library_panels(ui) {
         return open;
@@ -501,6 +509,7 @@ pub(crate) fn command(app: &mut VectorcraftApp, p: &Value) -> Result<Value, Stri
             app.run("window.panel.activate", json!({ "panel": to }))?;
         } else if next != id {
             rename(&mut app.ui, given, &to)?;
+            crate::varos::lite::replace_panel(app, given, &to); // Varos Lite
             app.ui.library_panels.retain(|q| !(q.kind == k.kind && q.id == next));
             let path = if next.starts_with("loaded/") { (k.path)(app, &next) } else { None };
             if let Some(s) = settings_mut(app, k, &id) {

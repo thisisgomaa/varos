@@ -4,6 +4,7 @@
 //! as one undo step. The recent colours and the drawer's state are kept with the picker's
 //! preferences, so they come back after a restart.
 
+use crate::varos::theme_components::compact;
 use egui::{Pos2, Rect, Sense, Ui, vec2};
 use serde::{Deserialize, Serialize};
 use vectorcraft_color::{Color, Paint};
@@ -63,7 +64,7 @@ pub(crate) fn recent(app: &VectorcraftApp) -> Vec<Color> {
 }
 
 /// The document's solid colour swatches.
-fn document(app: &VectorcraftApp) -> Vec<Color> {
+pub(super) fn document(app: &VectorcraftApp) -> Vec<Color> {
     let Some(st) = app.session.active() else { return vec![] };
     st.doc
         .swatches_iter()
@@ -80,7 +81,19 @@ pub(super) fn show(app: &VectorcraftApp, ui: &mut Ui, origin: Pos2, prefs: &mut 
     let row = Rect::from_min_size(origin, vec2(super::W, ROW_H));
     ui.painter().hline(row.x_range(), row.top(), egui::Stroke::new(1.0, t.divider));
     let recent = recent(app);
+    if recent.is_empty() && crate::varos::lite::ENABLED {
+        ui.painter().text(
+            row.left_center() + vec2(12., 0.),
+            egui::Align2::LEFT_CENTER,
+            tl!("Recent Colors"),
+            egui::FontId::proportional(compact::LABEL),
+            t.text_dim,
+        );
+    }
     for i in 0..SHOWN {
+        if crate::varos::lite::ENABLED && i >= recent.len() {
+            break;
+        }
         let r = Rect::from_min_size(row.min + vec2(PAD + i as f32 * (SWATCH + GAP), (ROW_H - SWATCH) / 2.0), egui::Vec2::splat(SWATCH));
         let c = recent.get(i);
         let resp = ui.interact(r, ui.scope_id().with(("varos-picker-recent", i)), Sense::click());
@@ -127,10 +140,10 @@ pub(super) fn show(app: &VectorcraftApp, ui: &mut Ui, origin: Pos2, prefs: &mut 
             DrawerTab::Recent => recent,
             DrawerTab::Document => document(app),
         };
-        egui::ScrollArea::vertical().id_salt("varos-picker-drawer-scroll").auto_shrink([false, true]).show(ui, |ui| {
+        let mut chips = |ui: &mut Ui, colours: &[Color]| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-                for c in &colours {
+                for c in colours {
                     let (r, resp) = ui.allocate_exact_size(egui::Vec2::splat(SWATCH), Sense::click());
                     super::chip(ui, r, Some(c), resp.hovered());
                     if resp.on_hover_text(c.to_hex().to_uppercase()).clicked() {
@@ -138,7 +151,28 @@ pub(super) fn show(app: &VectorcraftApp, ui: &mut Ui, origin: Pos2, prefs: &mut 
                     }
                 }
             });
-        });
+        };
+        if crate::varos::lite::ENABLED {
+            // Two rows fit even with page controls for large document palettes.
+            let per_page = 2 * ((ui.available_width() + GAP) / (SWATCH + GAP)).floor().max(1.0) as usize;
+            let last = colours.len().saturating_sub(1) / per_page;
+            let key = ui.scope_id().with("picker-swatch-page");
+            let mut page = ui.data(|d| d.get_temp::<usize>(key)).unwrap_or_default().min(last);
+            chips(ui, colours.chunks(per_page).nth(page).unwrap_or_default());
+            if last > 0 {
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(page > 0, egui::Button::new(tl!("Previous"))).clicked() {
+                        page = page.saturating_sub(1);
+                    }
+                    if ui.add_enabled(page < last, egui::Button::new(tl!("Next"))).clicked() {
+                        page += 1;
+                    }
+                });
+                ui.data_mut(|d| d.insert_temp(key, page));
+            }
+        } else {
+            egui::ScrollArea::vertical().id_salt("varos-picker-drawer-scroll").auto_shrink([false, true]).show(ui, |ui| chips(ui, &colours));
+        }
     });
     ROW_H + DRAWER_H
 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use vectorcraft_doc::{Document, ImageBlob, ImageObject, Node, NodeKind};
-use vectorcraft_format::{BLOB_MAGIC, FormatError, INLINE_MAX, SaveOptions, load, load_file, pdf_content, save_with};
+use vectorcraft_format::{BLOB_MAGIC, FormatError, INLINE_MAX, Page, Project, SaveOptions, load, load_file, pdf_content, save_project, save_with};
 use vectorcraft_geom::Affine;
 
 /// A document showing image `key` of `len` bytes.
@@ -90,4 +90,24 @@ fn damaged_offsets_are_refused_not_a_crash() {
 
 fn v4() -> SaveOptions {
     SaveOptions { version: 4, ..Default::default() }
+}
+
+/// Version 5 looks for the image keys only in pages with images: a page's image, small or after the
+/// JSON, comes back with it, and an image nothing shows is still left out.
+#[test]
+fn project_pages_with_and_without_images_round_trip() {
+    let page = |id: &str, doc| Page { id: id.into(), name: id.into(), doc };
+    let mut unused = doc_with_image("small", 100);
+    unused.images.insert("unused".into(), ImageBlob::new("image/png", vec![1; 50]));
+    let pages = vec![page("a", Document::new(50.0, 50.0)), page("b", unused), page("c", doc_with_image("big", INLINE_MAX + 10))];
+    let project = Project { pages, active: 1 };
+    for compress in [false, true] {
+        let bytes = save_project(&project, &SaveOptions { compress, ..SaveOptions::default() }).unwrap();
+        let back = load_file(&bytes).unwrap().project;
+        let keys: Vec<Vec<&str>> = back.pages.iter().map(|p| p.doc.images.keys().map(String::as_str).collect()).collect();
+        assert_eq!(keys, [vec![], vec!["small"], vec!["big"]], "compress {compress}");
+        for (page, key) in [(1, "small"), (2, "big")] {
+            assert_eq!(back.pages[page].doc.images[key].bytes, project.pages[page].doc.images[key].bytes);
+        }
+    }
 }

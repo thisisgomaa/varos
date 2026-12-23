@@ -5,7 +5,27 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+// Original Lite Appearance glyphs. Leave room in the lower-right corner of each
+// paint sample for the same plus, legible at the footer's 14 pt drawing size.
+const ADD_STROKE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+    <path d="M1 1H17V11H14V4H4V14H11V17H1Z M17 13H20V17H24V20H20V24H17V20H13V17H17Z"/>
+</svg>"#;
+const ADD_FILL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+    <path d="M1 1H17V11H11V17H1Z M17 13H20V17H24V20H20V24H17V20H13V17H17Z"/>
+</svg>"#;
+
+// Original Lite glyphs: a window divided into panels (the Panels list), and plain crossing lines
+// (the Control bar's grid button).
+const PANELS_LIST: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4V20M9 10H21"/>
+</svg>"#;
+const GRID_LINES: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8.5 3V21M15.5 3V21M3 8.5H21M3 15.5H21"/>
+</svg>"#;
+
 const ORIGINALS: &[(&str, &[u8])] = &[
+    ("lite-panels-list", PANELS_LIST),
+    ("lite-grid-lines", GRID_LINES),
     ("home-clock", include_bytes!("../../assets/varos/icons/home-clock.svg")),
     ("home-users", include_bytes!("../../assets/varos/icons/home-users.svg")),
     ("home-template", include_bytes!("../../assets/varos/icons/home-template.svg")),
@@ -89,9 +109,9 @@ const ORIGINALS: &[(&str, &[u8])] = &[
     ("dc-list-view", include_bytes!("../../assets/varos/icons/list.svg")),
     ("dc-mask-none", include_bytes!("../../assets/varos/icons/varos-picker-none.svg")),
     ("dc-measure", include_bytes!("../../assets/varos/icons/ruler.svg")),
-    ("dc-new-fill", include_bytes!("../../assets/varos/icons/plus.svg")),
+    ("dc-new-fill", if super::lite::ENABLED { ADD_FILL } else { include_bytes!("../../assets/varos/icons/plus.svg") }),
     ("dc-new-item", include_bytes!("../../assets/varos/icons/plus.svg")),
-    ("dc-new-stroke", include_bytes!("../../assets/varos/icons/plus.svg")),
+    ("dc-new-stroke", if super::lite::ENABLED { ADD_STROKE } else { include_bytes!("../../assets/varos/icons/plus.svg") }),
     ("dc-path-eraser", include_bytes!("../../assets/varos/icons/vqa-path-eraser.svg")),
     ("dc-pathfinder", include_bytes!("../../assets/varos/icons/varos-path-merge.svg")),
     ("dc-pf-divide", include_bytes!("../../assets/varos/icons/varos-path-divide.svg")),
@@ -186,7 +206,7 @@ pub fn source(name: &str) -> Option<egui::ImageSource<'static>> {
 mod tests {
     #[test]
     fn every_override_rasterizes_and_missing_icons_fall_back() {
-        assert_eq!(super::ORIGINALS.len(), 157);
+        assert_eq!(super::ORIGINALS.len(), 159);
         // Optional contact sheet for visual QA, using the same rasterizer as the app.
         let preview = std::env::var_os("VECTORCRAFT_ICON_ATLAS");
         let mut atlas = preview

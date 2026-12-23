@@ -8,6 +8,9 @@
 //! drag live; the app holds an undo group open meanwhile ([`begin_frame`], [`end_frame`]), so the
 //! drag is one undo step and Escape takes it back. Preferences › General › Scrub Numeric Fields by
 //! Dragging turns it off.
+//!
+//! Varos Lite: the box scrubs too, while the field is not being edited (a click still edits it), Alt
+//! is a tenth as well, and a label directly above a field is its label.
 
 use std::ops::RangeInclusive;
 
@@ -19,6 +22,9 @@ use crate::VectorcraftApp;
 pub const PX_PER_STEP: f32 = 2.0;
 /// The widest gap between a label and the field it names.
 const LABEL_GAP: f32 = 64.0;
+/// Varos Lite: the widest gap between a label and the field under it.
+const LABEL_ABOVE: f32 = 8.0;
+const LITE: bool = crate::varos::lite::ENABLED;
 
 /// Where the scrub in progress is kept (egui memory).
 fn state_id() -> Id {
@@ -59,6 +65,8 @@ struct Scrub {
     moved: bool,
     /// Escape ended the drag.
     cancelled: bool,
+    /// Steps of drag not counted in `pending` yet.
+    lead: f64,
 }
 
 /// Where the scrub of a numeric field stands this frame.
@@ -130,7 +138,10 @@ fn take_label(ui: &Ui, field: Rect) -> Option<Rect> {
         l
     })?;
     let gap = field.left() - l.rect.right();
-    (l.pass == ui.ctx().cumulative_pass_nr() && (-1.0..=LABEL_GAP).contains(&gap) && field.y_range().contains(l.rect.center().y)).then_some(l.rect)
+    let beside = (-1.0..=LABEL_GAP).contains(&gap) && field.y_range().contains(l.rect.center().y);
+    // Varos Lite: its captions are over the fields.
+    let over = LITE && (field.left() - l.rect.left()).abs() <= 4.0 && (-1.0..=LABEL_ABOVE).contains(&(field.top() - l.rect.bottom()));
+    (l.pass == ui.ctx().cumulative_pass_nr() && (beside || over)).then_some(l.rect)
 }
 
 /// Scrub numeric field `field`, its box at `rect`, showing `text`: `value` in its units, rounded
@@ -139,18 +150,52 @@ fn take_label(ui: &Ui, field: Rect) -> Option<Rect> {
 /// press held without stepping) focuses the field with all of `text` selected. Nothing for a field
 /// without a label, disabled or showing no value (objects that differ).
 pub(crate) fn field(ui: &Ui, field: Id, rect: Rect, text: &str, value: Option<f64>, decimals: i32, bounds: &RangeInclusive<f64>) -> Option<f64> {
-    let label = take_label(ui, rect)?;
+    field_stepped(ui, field, rect, text, value, decimals, bounds, None)
+}
+
+/// [`field`] for one with steps of its own (`own(value, n)`: the value `n` steps from `value`), which
+/// Varos Lite scrubs by them.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn field_stepped(
+    ui: &Ui,
+    field: Id,
+    rect: Rect,
+    text: &str,
+    value: Option<f64>,
+    decimals: i32,
+    bounds: &RangeInclusive<f64>,
+    own: Option<fn(f64, f64) -> f64>,
+) -> Option<f64> {
+    let label = take_label(ui, rect);
     let value = value.filter(|v| v.is_finite())?;
     if !enabled(ui.ctx()) || !ui.is_enabled() {
         return None;
     }
+    let own = own.filter(|_| LITE);
     // On top of the label, which may sense clicks itself (selectable text).
-    let resp = ui.interact(label, field.with("scrub-label"), Sense::click_and_drag());
-    drag(ui, &resp, field, text, value, decimals).map(|v| v.max(*bounds.start()).min(*bounds.end()))
+    let by_label = label.and_then(|label| {
+        let resp = ui.interact(label, field.with("scrub-label"), Sense::click_and_drag());
+        drag(ui, &resp, field, text, value, decimals, own)
+    });
+    // Varos Lite: on top of the box, until it is being edited (then a drag selects its text). Not
+    // focusable: Tab goes from one box to the next.
+    let by_box = (LITE && !ui.memory(|m| m.has_focus(field)))
+        .then(|| ui.interact(rect, field.with("scrub-box"), Sense::CLICK | Sense::DRAG))
+        .and_then(|resp| drag(ui, &resp, field, text, value, decimals, own));
+    by_label.or(by_box).map(|v| v.max(*bounds.start()).min(*bounds.end()))
 }
 
-/// What a drag on `resp`, the label of field `field`, does this frame.
-fn drag(ui: &Ui, resp: &Response, field: Id, text: &str, value: f64, decimals: i32) -> Option<f64> {
+/// Varos Lite: [`field`] for a whole number from 0 to `max` in an egui `DragValue`, `resp`, which it
+/// scrubs as the other fields. (Its own drag has other steps, and no way back.)
+pub(crate) fn whole(ui: &Ui, resp: &Response, value: u64, max: u64) -> Option<u64> {
+    if !LITE || !resp.enabled() {
+        return None;
+    }
+    field(ui, resp.id, resp.rect, &value.to_string(), Some(value as f64), 0, &(0.0..=max as f64)).map(|v| v as u64)
+}
+
+/// What a drag on `resp`, the label or the box of field `field`, does this frame.
+fn drag(ui: &Ui, resp: &Response, field: Id, text: &str, value: f64, decimals: i32, own: Option<fn(f64, f64) -> f64>) -> Option<f64> {
     if resp.hovered() || resp.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
     }
@@ -158,10 +203,18 @@ fn drag(ui: &Ui, resp: &Response, field: Id, text: &str, value: f64, decimals: i
         crate::widgets::focus_field(ui, field, text);
         return None;
     }
+    if LITE && resp.drag_started() && !resp.drag_started_by(egui::PointerButton::Primary) {
+        ui.data_mut(|d| d.remove::<Scrub>(state_id()));
+        return None;
+    }
     if resp.drag_started() {
         // Typing elsewhere ends, as a click elsewhere ends it.
         ui.memory_mut(|m| m.stop_text_input());
-        let s = Scrub { zone: resp.id, start: value, pending: 0.0, step: 0.0, moved: false, cancelled: false };
+        let mut s = Scrub { zone: resp.id, start: value, pending: 0.0, step: 0.0, moved: false, cancelled: false, lead: 0.0 };
+        // Varos Lite: the way to where a press became a drag counts, so the number keeps to the pointer.
+        if LITE && let Some(way) = resp.total_drag_delta() {
+            s.lead = f64::from((way.x - resp.drag_delta().x) / PX_PER_STEP);
+        }
         ui.data_mut(|d| d.insert_temp(state_id(), s));
     }
     if !(resp.dragged() || resp.drag_stopped()) {
@@ -173,22 +226,24 @@ fn drag(ui: &Ui, resp: &Response, field: Id, text: &str, value: f64, decimals: i
         s.cancelled = true;
         s.moved.then_some(s.start)
     } else if resp.drag_stopped() {
-        // Held without stepping: a slow click.
-        if !s.moved {
+        // Varos Lite: a quick drag may end before it had a frame to step in.
+        let quick = if LITE && !s.moved { step(ui, resp, &mut s, value, decimals, own) } else { None };
+        // Held without stepping: a slow click. (Varos Lite: only a press that stayed in place is one.)
+        if !s.moved && !LITE {
             crate::widgets::focus_field(ui, field, text);
         }
-        None
+        quick
     } else {
-        step(ui, resp, &mut s, value, decimals)
+        step(ui, resp, &mut s, value, decimals, own)
     };
     ui.data_mut(|d| d.insert_temp(state_id(), s));
     out
 }
 
 /// The value this frame's drag steps `value` to, if it makes a whole step.
-fn step(ui: &Ui, resp: &Response, s: &mut Scrub, value: f64, decimals: i32) -> Option<f64> {
+fn step(ui: &Ui, resp: &Response, s: &mut Scrub, value: f64, decimals: i32, own: Option<fn(f64, f64) -> f64>) -> Option<f64> {
     let mods = ui.input(|i| i.modifiers);
-    let size = if mods.command {
+    let size = if mods.command || LITE && mods.alt {
         0.1
     } else if mods.shift {
         10.0
@@ -196,11 +251,12 @@ fn step(ui: &Ui, resp: &Response, s: &mut Scrub, value: f64, decimals: i32) -> O
         1.0
     };
     // A count steps by whole numbers: Ctrl/Cmd makes it slower instead.
-    let step = f64::max(size, 10f64.powi(-decimals));
+    // Steps of the field's own are taken whole too.
+    let step = f64::max(size, if own.is_some() { 1.0 } else { 10f64.powi(-decimals) });
     if step != s.step {
         (s.step, s.pending) = (step, 0.0);
     }
-    s.pending += f64::from(resp.drag_delta().x / PX_PER_STEP) * size;
+    s.pending += (std::mem::take(&mut s.lead) + f64::from(resp.drag_delta().x / PX_PER_STEP)) * size;
     // (Nudged off the float error of summed tenths.)
     let n = (s.pending / step + s.pending.signum() * 1e-9).trunc();
     // The drag's first frame only starts it: the app opens its undo group on the next.
@@ -209,5 +265,6 @@ fn step(ui: &Ui, resp: &Response, s: &mut Scrub, value: f64, decimals: i32) -> O
     }
     s.pending -= n * step;
     s.moved = true;
-    Some(crate::widgets::round_to(value + n * step, decimals))
+    let next = own.map_or(value + n * step, |own| own(value, n * step));
+    Some(crate::widgets::round_to(next, decimals))
 }

@@ -191,7 +191,8 @@ fn ruler_origin_artboard_fields_preserve_the_absolute_reference_point() {
             let ctx = context();
             frame(&mut app, &ctx, vec![], draw);
             let texts = frame(&mut app, &ctx, vec![], draw);
-            let label_rect = texts.iter().find(|(t, _)| t == label).unwrap().1;
+            // Varos Lite draws the letter inside the field, without its colon.
+            let label_rect = texts.iter().find(|(t, _)| t.trim_end_matches(':') == label.trim_end_matches(':')).unwrap().1;
             let at = pos2(label_rect.right() + 40.0, label_rect.center().y);
             frame(&mut app, &ctx, vec![Event::PointerMoved(at), press(at, true)], draw);
             frame(&mut app, &ctx, vec![press(at, false)], draw);

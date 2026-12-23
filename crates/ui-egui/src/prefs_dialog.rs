@@ -37,6 +37,7 @@ pub(crate) fn current_fields(app: &VectorcraftApp) -> Map<String, Value> {
     fields.insert("__taskBar".into(), json!(app.ui.task_bar));
     fields.insert(crate::varos::panel_stack::PREF_KEY.into(), json!(app.ui.varos_panel_stack.enabled)); // Varos
     fields.insert(crate::varos::shell::PREF_KEY.into(), json!(app.ui.varos_shell.enabled)); // Varos
+    crate::varos::lite::pref_field(app, &mut fields); // Varos Lite
     fields
 }
 
@@ -187,7 +188,8 @@ pub(crate) fn category_fields(ui: &mut egui::Ui, d: &mut Edit, cat: &str) {
     let mut first = true;
     let specs: Vec<_> = PREF_SPECS.iter().filter(|s| s.category == cat).collect();
     for (key, c, label) in UI_FIELDS {
-        if *c == cat && cat != "Smart Guides" {
+        // Varos Lite draws no Contextual Task Bar.
+        if *c == cat && cat != "Smart Guides" && !(crate::varos::lite::ENABLED && *key == "__taskBar") {
             bool_row(ui, d, key, label);
         }
     }
@@ -229,6 +231,12 @@ pub(crate) fn category_fields(ui: &mut egui::Ui, d: &mut Edit, cat: &str) {
             // Varos: Panel cards (Varos) under Auto-Collapse Iconic Panels, which it sits beside.
             PrefKind::Bool if sp.key == "autoCollapseIconPanels" => {
                 bool_row(ui, d, sp.key, sp.label);
+                // Varos Lite: its tool strip's edge; it draws neither the cards nor the shell.
+                if crate::varos::lite::ENABLED {
+                    let at = d.fields.get(crate::varos::lite::PREF_KEY).cloned().unwrap_or(Value::Null);
+                    choice_row(ui, d, crate::varos::lite::PREF_KEY, crate::varos::lite::PREF_LABEL, crate::varos::lite::edges(&at), &at);
+                    continue;
+                }
                 bool_row(ui, d, crate::varos::panel_stack::PREF_KEY, crate::varos::panel_stack::PREF_LABEL);
                 bool_row(ui, d, crate::varos::shell::PREF_KEY, crate::varos::shell::PREF_LABEL);
             }
@@ -540,6 +548,24 @@ mod tests {
         b.ui = serde_json::from_slice::<crate::UiState>(&saved).unwrap().sanitized();
         restore(&mut b);
         assert_eq!(b.session.prefs.gridline_every, 50.0);
+    }
+
+    #[test]
+    fn anchor_size_defaults_only_when_missing() {
+        let mut a = app();
+        for saved in [Value::Null, json!({"keyboardIncrement": 2})] {
+            a.ui.engine_prefs = saved;
+            restore(&mut a);
+            assert_eq!(a.session.prefs.anchor_size, 3);
+        }
+        for size in 1..=7 {
+            a.run("prefs.set", json!({"key": "anchorSize", "value": size})).unwrap();
+            snapshot(&mut a);
+            let mut b = app();
+            b.ui.engine_prefs = a.ui.engine_prefs.clone();
+            restore(&mut b);
+            assert_eq!(b.session.prefs.anchor_size, size);
+        }
     }
 
     #[test]

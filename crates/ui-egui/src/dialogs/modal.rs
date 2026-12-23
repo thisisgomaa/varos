@@ -19,6 +19,14 @@ pub(crate) fn show<R>(ctx: &egui::Context, title: &str, id: Id, nudge: f32, marg
 /// A modal that starts at a chosen offset, then keeps the user's dragged position.
 pub(crate) fn show_at<R>(ctx: &egui::Context, title: &str, id: Id, initial: Vec2, margin: i8, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
     let t = Tokens::get(ctx);
+    let mut initial = initial;
+    if crate::varos::lite::ENABLED
+        && let Some(r) = ctx.memory(|m| m.area_rect(id))
+    {
+        // Varos Lite: a tall window sits nearer the centre, never past the screen's edge.
+        let room = ((ctx.content_rect().height() - r.height()) * 0.5 - super::EDGE_GAP).max(0.0);
+        initial.y = initial.y.clamp(-room, room);
+    }
     let dim = backdrop();
     egui::Area::new(dim.id).order(dim.order).fixed_pos(egui::Pos2::ZERO).show(ctx, |ui| {
         // Modal, but the canvas isn't dimmed so previews stay readable (as in the reference app).

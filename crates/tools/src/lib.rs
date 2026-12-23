@@ -41,6 +41,8 @@ pub mod symbolism;
 pub mod text;
 pub mod touchtype;
 pub mod typewidget;
+// Varos: shared sizes for drawing and picking.
+pub mod varos_handles;
 // Varos: area type's outer corner handles scale it whole.
 pub mod varos_text_scale;
 pub mod xform;
@@ -305,6 +307,8 @@ pub struct ToolContext<'a> {
     pub selection_tolerance: f64,
     /// Selection & Anchor Display → Size (1–7, default 3): how big anchors and handles are drawn.
     pub anchor_size: u32,
+    /// Varos Lite: screen dimensions for picking the larger controls.
+    pub lite_handles: Option<varos_handles::LiteHandles>,
     /// Selection & Anchor Display → Object Selection by Path Only: a click inside a filled path
     /// doesn't pick it, only one on its path does.
     pub path_only: bool,
@@ -420,6 +424,11 @@ impl ToolContext<'_> {
     /// selection tolerance, but at least 2 px past the drawn point, so a point is easy to catch
     /// and wins over the segments through it, which are tested after it (#593).
     pub fn point_tol(&self) -> f64 {
+        // Varos Lite: cover both the dot and the corners of the square.
+        if let Some(h) = self.lite_handles {
+            let radius = (f64::from(h.dot_radius) + 2.0).max(f64::from(h.anchor) * std::f64::consts::FRAC_1_SQRT_2);
+            return self.tol(self.selection_tolerance.max(radius));
+        }
         // Anchors are drawn 5 px wide at the default Size 3, a pixel more or less per step.
         let half = (5.0 + f64::from(self.anchor_size.clamp(1, 7)) - 3.0) / 2.0;
         self.tol(self.selection_tolerance.max(half + 2.0))
@@ -1168,6 +1177,7 @@ pub(crate) mod testutil {
             auto_add_delete: true,
             selection_tolerance: 3.0,
             anchor_size: 3,
+            lite_handles: None,
             path_only: false,
             type_path_only: false,
             double_click_isolate: true,

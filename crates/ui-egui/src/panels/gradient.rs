@@ -257,6 +257,11 @@ pub(crate) fn show_picker(app: &mut VectorcraftApp, ui: &mut Ui) {
     show_body(app, ui, true);
 }
 
+// Varos Lite uses the same gradient controls in the wide colour popover.
+#[path = "../varos/picker/gradient_columns.rs"]
+mod lite_picker;
+pub(crate) use lite_picker::show_picker_columns;
+
 fn show_body(app: &mut VectorcraftApp, ui: &mut Ui, compact: bool) {
     let t = Tokens::get(ui.ctx());
     let gp = current(app);
@@ -266,7 +271,7 @@ fn show_body(app: &mut VectorcraftApp, ui: &mut Ui, compact: bool) {
     let hidden: bool = !compact && pstate(ui.ctx(), HIDE_OPTIONS);
     // Header: thumbnail + its swatch menu, the type buttons and Edit Gradient.
     ui.horizontal(|ui| {
-        thumbnail(app, ui, &g, is_grad);
+        thumbnail(app, ui, &g, is_grad, false);
         if hidden {
             ui.add_space(6.0);
             super::proxy(app, ui, 36.0);
@@ -310,7 +315,7 @@ fn show_body(app: &mut VectorcraftApp, ui: &mut Ui, compact: bool) {
     // Along and across, the gradient follows the path: its angle and aspect ratio don't apply.
     let placed = stroke_mode.is_none_or(|m| m == StrokeGradientMode::Within);
     if freeform {
-        freeform_section(app, ui, &g);
+        freeform_section(app, ui, &g, true);
         return;
     }
     method_row(app, ui, &g, is_grad);
@@ -324,6 +329,7 @@ fn show_body(app: &mut VectorcraftApp, ui: &mut Ui, compact: bool) {
                 let angle = g.geom.map_or(g.angle, |x| x.angle_deg());
                 let set = ui
                     .add_enabled_ui(placed, |ui| {
+                        crate::varos::lite::field::up_to(ui, 180.0); // Varos Lite
                         widgets::spin_plain_named(
                             ui,
                             "grad-angle",
@@ -408,12 +414,14 @@ pub(crate) fn edit_point(app: &mut VectorcraftApp, cmd: &str, mut params: Value)
 
 /// The freeform section: the proxy beside the Draw toggle, then the selected point's colour,
 /// opacity and spread, and Delete Point.
-fn freeform_section(app: &mut VectorcraftApp, ui: &mut Ui, g: &GradientPaint) {
+fn freeform_section(app: &mut VectorcraftApp, ui: &mut Ui, g: &GradientPaint, proxy: bool) {
     let f = shown_points(g);
     let mode = f.mode;
     ui.horizontal(|ui| {
-        super::proxy(app, ui, 36.0);
-        ui.add_space(4.0);
+        if proxy {
+            super::proxy(app, ui, 36.0);
+            ui.add_space(4.0);
+        }
         widgets::dim_label(ui, tl!("Draw:"));
         for (m, icon, tip) in [
             (FreeformMode::Points, "circle", tl!("Points: clicks add free points")),
@@ -464,9 +472,10 @@ fn freeform_section(app: &mut VectorcraftApp, ui: &mut Ui, g: &GradientPaint) {
 
 /// The gradient thumbnail (click: apply a gradient; drag: onto art) and its menu of gradient
 /// swatches with Save to Swatches.
-fn thumbnail(app: &mut VectorcraftApp, ui: &mut Ui, g: &GradientPaint, is_grad: bool) {
+fn thumbnail(app: &mut VectorcraftApp, ui: &mut Ui, g: &GradientPaint, is_grad: bool, lite_picker: bool) {
     let t = Tokens::get(ui.ctx());
-    let (r, resp) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::click_and_drag());
+    // Varos: match the Lite picker’s target row.
+    let (r, resp) = ui.allocate_exact_size(vec2(40.0, if lite_picker { 28.0 } else { 40.0 }), Sense::click_and_drag());
     widgets::gradient_chip(ui, r, g);
     ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, t.border), StrokeKind::Inside);
     let resp = resp.on_hover_text(tl!("Gradient Fill: click to apply, drag onto art"));
@@ -475,15 +484,20 @@ fn thumbnail(app: &mut VectorcraftApp, ui: &mut Ui, g: &GradientPaint, is_grad: 
     }
     // The dragged copy carries no placement: it fits the art it lands on.
     widgets::drag_source(ui, &resp, || PanelDrag::paint(Paint::Gradient(Box::new(g.clone()))));
-    let dr = Rect::from_min_size(r.right_top() + vec2(1.0, 0.0), vec2(14.0, 40.0));
+    let dr = Rect::from_min_size(r.right_top() + vec2(1.0, 0.0), vec2(14.0, r.height()));
     ui.advance_cursor_after_rect(dr);
     let dresp = ui.interact(dr, ui.scope_id().with("grad-swatches"), Sense::click());
     icons::paint(ui, "chevron-down", Rect::from_center_size(dr.center(), vec2(12.0, 12.0)), if dresp.hovered() { t.text_strong } else { t.icon });
     let dresp = dresp.on_hover_text(tl!("Gradient swatches"));
-    egui::Popup::menu(&dresp).show(|ui| {
-        ui.set_min_width(200.0);
+    // Varos: constrain the Lite menu before its rows claim the available width.
+    lite_picker::preset_menu(&dresp, lite_picker, |ui| {
         let mut chosen = None;
         let swatches = gradient_swatches(app);
+        if lite_picker {
+            lite_picker::fit_presets(ui, &swatches);
+        } else {
+            ui.set_min_width(200.0);
+        }
         if swatches.is_empty() {
             widgets::dim_label(ui, tl!("No gradient swatches"));
         }
@@ -498,7 +512,7 @@ fn thumbnail(app: &mut VectorcraftApp, ui: &mut Ui, g: &GradientPaint, is_grad: 
             let chip = Rect::from_min_size(row.left_center() + vec2(4.0, -8.0), vec2(16.0, 16.0));
             widgets::gradient_chip(ui, chip, grad);
             ui.painter().rect_stroke(chip, 0.0, Stroke::new(1.0, t.border), StrokeKind::Inside);
-            ui.painter().text(
+            ui.painter_at(if lite_picker { row } else { ui.clip_rect() }).text(
                 chip.right_center() + vec2(8.0, 0.0),
                 egui::Align2::LEFT_CENTER,
                 name,

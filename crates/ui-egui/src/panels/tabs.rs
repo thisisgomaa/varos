@@ -161,7 +161,13 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
     egui::Grid::new("tabs-grid").num_columns(2).spacing([6.0, 4.0]).show(ui, |ui| {
         ui.label(egui::RichText::new(if vertical { "Y:" } else { "X:" }).color(t.text));
         let x = stops.get(sel).map(|s| s.position);
-        if let Some(v) = widgets::spin_field(ui, "tabs-x", x, app.session.general_unit(), 90.0, 1.0, 0.0, &[])
+        // Varos Lite: no stop to move, not stops that differ.
+        let set = ui
+            .add_enabled_ui(!crate::varos::lite::ENABLED || x.is_some(), |ui| {
+                widgets::spin_field(ui, "tabs-x", x, app.session.general_unit(), 90.0, 1.0, 0.0, &[])
+            })
+            .inner;
+        if let Some(v) = set
             && let Some(i) = apply_moved(app, ui.ctx(), &mut stops, sel, v.max(0.0))
         {
             sel = i;

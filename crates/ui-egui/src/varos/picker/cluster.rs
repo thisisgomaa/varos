@@ -9,14 +9,17 @@ use vectorcraft_color::Paint;
 
 use super::{Action, View};
 use crate::theme::Tokens;
+use crate::varos::lite::ENABLED as LITE;
 
-pub(crate) const STROKE_CENTER: [f32; 2] = [192.0, 213.0];
-pub(crate) const FILL_CENTER: [f32; 2] = [210.0, 227.0];
+// Reserve a footer below the Lite wheel, leaving the alpha row entirely clear.
+pub(super) const LIFT: f32 = if LITE { 262.0 } else { 188.0 };
+pub(crate) const STROKE_CENTER: [f32; 2] = if LITE { [super::W - 98.0, LIFT + 32.0] } else { [super::W - 48.0, LIFT + 25.0] };
+pub(crate) const FILL_CENTER: [f32; 2] = if LITE { [super::W - 52.0, LIFT + 32.0] } else { [super::W - 30.0, LIFT + 39.0] };
 pub(crate) const STROKE_R: f32 = 16.0;
 pub(crate) const STROKE_BAND: f32 = 8.0;
 pub(crate) const FILL_R: f32 = 20.0;
 const FOCUS: f32 = 1.5;
-const SWAP_POS: [f32; 2] = [222.0, 204.0];
+pub(super) const SWAP_POS: [f32; 2] = [super::W - 18.0, LIFT + if LITE { 32.0 } else { 16.0 }];
 const NONE_POS: [f32; 2] = [182.0, 238.0];
 const NONE_SIZE: f32 = 14.0;
 const GLYPH: f32 = 16.0;
@@ -50,12 +53,15 @@ fn shown(p: &Paint) -> Option<Option<Color32>> {
 
 /// The cluster drawn relative to `origin` (the wheel area's top left).
 pub(super) fn show(ui: &mut Ui, origin: Pos2, v: &View, acts: &mut Vec<Action>) {
+    if v.artboard.is_some() {
+        return;
+    }
     let t = Tokens::get(ui.ctx());
     let stroke = (false, STROKE_CENTER, STROKE_R, &v.paints.1, v.mixed_pair.1);
     let fill = (true, FILL_CENTER, FILL_R, &v.paints.0, v.mixed_pair.0);
     let order = if v.fill_active { [stroke, fill] } else { [fill, stroke] };
     let bounds = Rect::from_min_max(
-        origin + vec2(STROKE_CENTER[0] - STROKE_R, STROKE_CENTER[1] - STROKE_R),
+        origin + vec2(STROKE_CENTER[0] - STROKE_R, (STROKE_CENTER[1] - STROKE_R).min(FILL_CENTER[1] - FILL_R)),
         origin + vec2(FILL_CENTER[0] + FILL_R, FILL_CENTER[1] + FILL_R),
     );
     let resp = ui.interact(bounds, ui.scope_id().with("varos-picker-cluster"), Sense::click());
@@ -121,6 +127,9 @@ pub(super) fn show(ui: &mut Ui, origin: Pos2, v: &View, acts: &mut Vec<Action>) 
         acts.push(Action::Focus(fill));
     }
     for (icon, point, size, swap) in [("dc-swap", SWAP_POS, GLYPH, true), ("dc-fill-none", NONE_POS, NONE_SIZE, false)] {
+        if LITE && !swap {
+            continue; // Lite has a None swatch in its values row.
+        }
         let center = origin + vec2(point[0], point[1]);
         let r = Rect::from_center_size(center, egui::Vec2::splat(size));
         let resp = ui.interact(r, ui.scope_id().with(("varos-picker-cluster-icon", swap)), Sense::click());

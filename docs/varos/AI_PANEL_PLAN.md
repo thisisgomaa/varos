@@ -13,7 +13,7 @@
 ## What already exists (do not rebuild)
 | Piece | Where | Status |
 |---|---|---|
-| Agent layer: loopback endpoint, HMAC proof, actor-tagged history, orange presence, write guards | `crates/varos-agents`, `crates/ui-egui/src/varos/agents.rs`, `apps/vectorcraft/src/varos_control.rs` | merged (v8+) |
+| Agent layer: loopback endpoint, HMAC proof, actor-tagged history, violet presence, write guards | `crates/varos-agents`, `crates/ui-egui/src/varos/agents.rs`, `apps/vectorcraft/src/varos_control.rs` | merged (v8+) |
 | MCP proxy for any CLI agent: `vectorcraft-cli mcp` (auto-attach, host_not_running / ambiguous_target) | `crates/mcp/src/varos_connect.rs` | merged |
 | Board-scoped verbs: stable board ids, revisions, typed refusals (target_changed, stale_revision, wrong_board, person_busy) | lane-agents2 (`crates/mcp/src/varos_boards.rs`, `ui-egui/src/varos/boards.rs`) | in review 2026-10-26 |
 | Images: Place / embed / link, image object, exports | upstream (links.rs, place) | merged |
@@ -31,7 +31,7 @@ and the image-provider adapters.
    `~/Library/Application Support/Varos/keys.toml`, mode 0600, same policy as the agent endpoint
    file (ADR-0011 Amendment 2: no Keychain, no OS prompts). Never written into project files or
    documents. Zero cost to the project.
-3. **Agent edits are ordinary edits** (undo, Layers, History with the agent's name, orange presence).
+3. **Agent edits are ordinary edits** (undo, Layers, History with the agent's name, violet presence).
    The panel never takes over the Mac: it drives the board through the board-scoped verbs only.
 4. **No modal, no approval prompts** (owner rules 2026-10-08/10-20). Refusals show inline in the panel.
 5. **Tokens are a constraint**: the panel sends summaries/diffs, never the whole file.

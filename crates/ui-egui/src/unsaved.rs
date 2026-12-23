@@ -17,6 +17,10 @@ use crate::{VectorcraftApp, io};
 /// what continues after this document) and `discard` (Don't Save).
 pub const KIND: &str = "saveChanges";
 
+/// Varos: only the overwrite prompt reached while closing owns this continuation.
+/// Cancelling or replacing that prompt drops the request to close.
+pub(crate) const AFTER_REPLACE: &str = "__closeAfterReplace";
+
 /// Nothing closes while a file dialog's sheet is on the window (macOS): what asked for it runs
 /// again when it answers. (Elsewhere the dialog is a window of its own, and closing goes on.)
 fn refuse_while_picking(app: &VectorcraftApp) -> Result<(), String> {
@@ -102,6 +106,14 @@ pub fn confirm(app: &mut VectorcraftApp) -> Result<Value, String> {
         // A save that asks first (replacing a file that would lose what opening it left out) keeps
         // the document open: it closes once saved.
         if r.get("pending").is_some() {
+            if let Some(prompt) = app.ui.dialog.as_mut()
+                && prompt.kind == crate::dialogs::confirm::KIND
+                && prompt.str("__command") == "file.save"
+                && prompt.fields.get("__params").is_some_and(|p| p["acknowledgeLoss"] == true)
+            {
+                let doc = &app.session.documents()[i];
+                prompt.fields.insert(AFTER_REPLACE.into(), json!({"uid": doc.uid, "path": doc.path, "then": d.str("then")}));
+            }
             return Ok(r);
         }
         // Closing needs the file written: wait for a background save, and stop if it failed.
@@ -112,8 +124,37 @@ pub fn confirm(app: &mut VectorcraftApp) -> Result<Value, String> {
             }
         }
     }
+    continue_close(app, i, &d.str("then"))
+}
+
+/// Varos: resume Save Changes after the user approved replacing the lossy source.
+/// The user may have switched or reordered tabs while the warning was visible.
+/// Revalidate the original file after queued saves, and require a completed write.
+pub(crate) fn replace_and_close(app: &mut VectorcraftApp, request: &Value, params: &Value) -> Result<Value, String> {
+    let uid = request["uid"].as_u64().ok_or("missing document identity")?;
+    let then = request["then"].as_str().filter(|s| matches!(*s, "close" | "closeAll" | "quit")).ok_or("invalid close operation")?;
+    crate::background::in_foreground(app, |app| {
+        let i = app.session.documents().iter().position(|doc| doc.uid == uid).ok_or("no such document")?;
+        if app.session.documents()[i].path.as_deref() != request["path"].as_str() {
+            return Err("The file location changed. Please close the document again.".into());
+        }
+        app.session.set_active(i);
+        let result = io::save(app, vectorcraft_engine::cmd::fileio::SaveMode::Save, params, false)?;
+        if result.get("pending").is_some() {
+            return Ok(result);
+        }
+        let i = app.session.documents().iter().position(|doc| doc.uid == uid).ok_or("no such document")?;
+        let doc = &app.session.documents()[i];
+        if doc.is_dirty() {
+            return Err(format!("{}: not saved, so not closed", doc.title()));
+        }
+        continue_close(app, i, then)
+    })
+}
+
+fn continue_close(app: &mut VectorcraftApp, i: usize, then: &str) -> Result<Value, String> {
     close_now(app, i)?;
-    match d.str("then").as_str() {
+    match then {
         "close" => Ok(Value::Null),
         then => close_all(app, then),
     }
@@ -153,6 +194,68 @@ mod tests {
 
     fn pending(app: &VectorcraftApp) -> Option<usize> {
         app.ui.dialog.as_ref().filter(|d| d.kind == KIND).and_then(|d| d.fields["index"].as_u64()).map(|i| i as usize)
+    }
+
+    fn lossy_doc(app: &mut VectorcraftApp) -> u64 {
+        new_doc(app, true);
+        let path = "original.vectorcraft";
+        app.run("file.save", json!({"path":path})).unwrap();
+        crate::background::wait_all(app);
+        let st = app.session.doc_mut().unwrap();
+        st.imported_from = Some(path.into());
+        st.import_losses = vec!["hidden type".into()];
+        app.run("shape.rectangle", json!({"width": 30, "height": 20, "x": 20, "y": 10})).unwrap();
+        app.session.active().unwrap().uid
+    }
+
+    #[test]
+    fn lossy_replace_closes_only_the_original_tab_even_after_reorder() {
+        let (mut app, written) = app();
+        let uid = lossy_doc(&mut app);
+        new_doc(&mut app, true);
+        let other = app.session.active().unwrap().uid;
+        close(&mut app, 0).unwrap();
+        assert_eq!(crate::dialogs::confirm(&mut app).unwrap()["pending"], crate::dialogs::confirm::KIND);
+        assert_eq!(written.lock().unwrap().len(), 1);
+        assert!(app.session.reorder_document(uid, 1));
+        app.views.swap(0, 1);
+        app.session.set_active(0);
+        crate::dialogs::confirm(&mut app).unwrap();
+        assert_eq!(*written.lock().unwrap(), ["original.vectorcraft", "original.vectorcraft"]);
+        assert_eq!((docs(&app), app.views.len()), (1, 1));
+        assert_eq!(app.session.active().unwrap().uid, other);
+        assert!(any_dirty(&app));
+    }
+
+    #[test]
+    fn lossy_replace_cancel_or_write_error_never_closes_or_quits() {
+        let (mut app, written) = app();
+        lossy_doc(&mut app);
+        close_all(&mut app, "quit").unwrap();
+        crate::dialogs::confirm(&mut app).unwrap();
+        crate::dialogs::cancel(&mut app);
+        assert!(any_dirty(&app));
+        assert_eq!(written.lock().unwrap().len(), 1);
+        close_all(&mut app, "quit").unwrap();
+        crate::dialogs::confirm(&mut app).unwrap();
+        app.services.write = Some(Box::new(|_: &str, _: &[u8]| Err("disk full".into())));
+        assert!(crate::dialogs::confirm(&mut app).is_err());
+        assert!(any_dirty(&app));
+        assert_ne!(app.ui.status, "quit");
+    }
+
+    #[test]
+    fn lossy_replace_continues_quit_only_after_the_other_tabs_are_resolved() {
+        let (mut app, _) = app();
+        lossy_doc(&mut app);
+        new_doc(&mut app, true);
+        close_all(&mut app, "quit").unwrap();
+        crate::dialogs::confirm(&mut app).unwrap();
+        crate::dialogs::confirm(&mut app).unwrap();
+        assert_eq!((docs(&app), pending(&app)), (1, Some(0)));
+        assert_ne!(app.ui.status, "quit");
+        crate::dialogs::confirm(&mut app).unwrap();
+        assert_eq!(app.ui.status, "quit");
     }
 
     #[test]

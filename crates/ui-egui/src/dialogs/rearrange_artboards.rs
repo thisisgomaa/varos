@@ -91,6 +91,7 @@ fn body(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
         let grid = matches!(layout, ArtboardLayout::GridByRow | ArtboardLayout::GridByColumn);
         ui.add_enabled_ui(grid, |ui| {
             let most = n.max(1) as f64;
+            crate::varos::lite::field::up_to(ui, most); // Varos Lite
             if let Some(v) = widgets::spin_plain(ui, "rearrange-columns", d.f64("columns", 2.0), "", 0, 76.0, 1.0, 1.0, &[]) {
                 d.fields.insert("columns".into(), json!(v.round().clamp(1.0, most)));
             }

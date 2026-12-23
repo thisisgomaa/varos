@@ -1,8 +1,8 @@
 //! The CLI opens every readable format (PDF, .ai, images) through the engine's `document.open`.
 
-use std::process::Command;
-
 use serde_json::Value;
+
+use crate::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_vectorcraft-cli");
 

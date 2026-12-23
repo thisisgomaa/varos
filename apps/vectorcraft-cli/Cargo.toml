@@ -44,5 +44,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 objc2-core-text = { version = "0.3", default-features = false, features = ["std", "CTFontManager"] }
 
 [dev-dependencies]
+# Varos: the endpoint file and the handshake, for a stand-in of the open app (tests/it/varos_live.rs).
+varos-agents = { workspace = true }
 vectorcraft-testkit = { workspace = true }
 serde_json = { workspace = true }

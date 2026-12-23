@@ -659,11 +659,12 @@ fn artboard_tool_moves_with_art_creates_and_deletes() {
     assert!(s.tool_claims_key(ToolKey::Delete, ViewInfo::default()));
     s.tool_key(ToolKey::Delete, Mods::default(), ViewInfo::default()).unwrap();
     assert_eq!(s.doc().unwrap().doc.artboards.len(), 1);
-    // The last artboard can't be deleted, but neither key may fall through to Clear.
+    // The last artboard goes too; without one, neither key may fall through to Clear.
     for key in [ToolKey::Delete, ToolKey::Backspace] {
         assert!(s.tool_claims_key(key, ViewInfo::default()));
         s.tool_key(key, Mods::default(), ViewInfo::default()).unwrap();
-        assert_eq!(s.doc().unwrap().doc.artboards.len(), 1);
+        assert!(s.doc().unwrap().doc.artboards.is_empty());
+        assert!(s.doc().unwrap().doc.node(a).is_some(), "the art stays");
     }
 }
 
@@ -1109,7 +1110,10 @@ fn several_artboards_move_and_delete_together() {
     for bad in [json!({"indices": [1, 9]}), json!({"indices": []}), json!({"indices": [-1]}), json!({"indices": "1"})] {
         assert!(s.execute("artboard.move", &json!({"indices": bad["indices"], "dx": 1})).is_err(), "{bad}");
     }
-    assert!(s.execute("artboard.delete", &json!({"indices": [0, 1, 2]})).is_err(), "one is always left");
+    s.execute("artboard.delete", &json!({"indices": [0, 1, 2]})).unwrap();
+    assert!(s.doc().unwrap().doc.artboards.is_empty(), "a free canvas");
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(s.doc().unwrap().doc.artboards.len(), 3, "one undo step");
     s.execute("artboard.delete", &json!({"indices": [2, 0]})).unwrap();
     let d = &s.doc().unwrap().doc;
     assert_eq!(d.artboards.iter().map(|a| a.rect).collect::<Vec<_>>(), [before[1]]);

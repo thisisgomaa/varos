@@ -2,8 +2,9 @@
 //!
 //! ```text
 //! vectorcraft-cli mcp [--connect 127.0.0.1:7979 | --headless] [--automation-read-root DIR]... [--automation-write-root DIR]...
-//! vectorcraft-cli run [--in FILE] [--cmd id [--params '{json}'] | --commands FILE|-]... [--export out.svg]... [--scale 2]
-//! vectorcraft-cli commands
+//! vectorcraft-cli run [--in FILE] [--cmd id [--params '{json}'] | --commands FILE|-]... [--export out.svg]... [--scale 2] [--live [--as NAME] [--board ID [--revision N]]]
+//! vectorcraft-cli commands [--search TEXT] [--ids]
+//! vectorcraft-cli boards
 //! vectorcraft-cli convert IN OUT [--scale 2] [--artboard 0 | --range 1-3,5] [--outline-text] [--decimals N] [--replace-lossy] [--editing-data] [--preserve-editing] [--ai-version 7|pdf] [--hidden-objects layer|omit|visible] [--transparent-images flatten|omit]
 //! vectorcraft-cli info FILE
 //! vectorcraft-cli bench FILE [--size 2880x1800] [--iters 5]
@@ -49,6 +50,7 @@ mod prefs_dir;
 #[cfg(all(windows, not(target_vendor = "win7")))]
 #[path = "../../vectorcraft/src/system_fonts.rs"]
 mod system_fonts;
+mod varos_live; // Varos: `run --live` and `boards`
 
 use serde_json::{Value, json};
 use vectorcraft_engine::file_access::{self, AutomationRoots};
@@ -66,6 +68,25 @@ fn stdout_failed(e: std::io::Error) -> ! {
 
 const USAGE: &str = "\
 vectorcraft-cli — Varos automation
+
+QUICK START (a file of steps, run without the app; paste it into a shell):
+
+cat > steps.json <<'EOF'
+[
+  {\"command\": \"file.new\", \"params\": {\"width\": 800, \"height\": 600, \"units\": \"Pixels\"}},
+  {\"command\": \"shape.rectangle\", \"params\": {\"x\": 100, \"y\": 100, \"width\": 300, \"height\": 200}},
+  {\"command\": \"paint.setFill\", \"params\": {\"color\": \"#3366ff\"}},
+  {\"command\": \"shape.ellipse\", \"params\": {\"x\": 450, \"y\": 150, \"width\": 200, \"height\": 200}},
+  {\"command\": \"paint.setFill\", \"params\": {\"color\": \"#ffcc00\"}},
+  {\"command\": \"text.create\", \"params\": {\"x\": 100, \"y\": 450, \"text\": \"Hello\", \"size\": 48}},
+  {\"command\": \"document.save\", \"params\": {\"path\": \"hello.varos\"}}
+]
+EOF
+vectorcraft-cli run --commands steps.json --export out.png --export out.svg
+
+  Paint and transform commands act on the selection, and a newly created object is selected.
+  New shapes get the default 1 pt black stroke unless you change it (paint.setStroke {\"none\": true}).
+  Find a command with: vectorcraft-cli commands --search TEXT --ids
 
 USAGE:
   vectorcraft-cli mcp [--connect ADDR | --headless] [--automation-read-root DIR]... [--automation-write-root DIR]...
@@ -88,11 +109,40 @@ USAGE:
       \"command\"), or one such object per line (JSON Lines), at most 64 MiB and 100000 steps.
       Errors name the step, counting from 0 as \"$N\" references do.
 
+  vectorcraft-cli run --live [--as NAME] [--in FILE | --board ID [--revision N]] [the other run options]
+      The same steps in the Varos that is open, where the person sees the agent work: its name on
+      the canvas and in the History panel, one undo step per command. No MCP client is needed. When
+      no Varos is open the run is headless as above. The first line printed says which:
+      {\"step\": \"live\", \"live\": true, ...} or {\"step\": \"live\", \"live\": false, \"reason\": \"host_not_running\", ...}.
+      --as NAME is the name shown (default Agent; at most 24 characters).
+      The board (open document) is never guessed, so give one of:
+        --in FILE   the board that has FILE open, with its unsaved changes, else FILE opened in a new
+                    board. Works with Varos closed too: end with document.save to keep the work
+                    either way.
+        --board ID  a board from `vectorcraft-cli boards`. Refused when no Varos is open. With
+                    --revision N, only if the board is still at revision N.
+        neither     when the first step makes the board (file.new, document.open).
+      Every line printed has the board and its revision. Object ids are \"<board>:<id>\"; pass them on
+      as they are. Each run starts with nothing selected and never touches the person's selection,
+      tool, view or tab: a new board opens behind the one in front.
+      --export FILE exports the run's board, and relative paths start at the current folder. In the
+      open Varos an agent writes only under the home folder or on an external drive, not in a hidden
+      folder, never over an existing file (document.save may write the board's own file; give each
+      export a new name), and not when somebody changed the board since the run's last step
+      (stale_revision: run the save or export again).
+
+  vectorcraft-cli boards
+      Print the boards open in Varos as JSON: id, title, path, unsaved changes (dirty), revision,
+      and which one is in front of the person. Fails with host_not_running when no Varos is open.
+
   vectorcraft-cli kashida-diagnostics FONT TEXT
       Explain each word's font-specific kashida candidates and rejections.
 
-  vectorcraft-cli commands
-      Print the command catalogue as JSON.
+  vectorcraft-cli commands [--search TEXT] [--ids]
+      Print the command catalogue as JSON (large). --search keeps the commands whose id or label
+      contains TEXT, in any case. --ids prints one \"id — label\" line per command instead of JSON.
+      Most commands say \"enabled\": false with disabled_reason \"no document open\" only because the
+      catalogue is printed with no document open: they work once a run has one.
 
   vectorcraft-cli pages FILE
   vectorcraft-cli convert IN OUT [--scale N] [--artboard I | --range R] [--outline-text] [--decimals N] [--replace-lossy] [--editing-data] [--preserve-editing] [--ai-version 7|pdf] [--hidden-objects layer|omit|visible] [--transparent-images flatten|omit]
@@ -138,8 +188,13 @@ USAGE:
 
 /// The usage text plus the formats `document.open` reads and `document.export` writes.
 fn usage() -> String {
-    use vectorcraft_engine::cmd::fileio::{OPEN_EXTS, export_extensions};
-    format!("{USAGE}\nReadable formats: .{}\nWritable formats: .{}\n", OPEN_EXTS.join(", ."), export_extensions().join(", ."))
+    use vectorcraft_engine::cmd::fileio::{FORMATS, OPEN_EXTS, export_extensions};
+    // Varos: every extension a writable format takes (.vectorcraft beside .varos), not only its first.
+    let mut write: Vec<&str> = FORMATS.iter().filter(|f| f.write).flat_map(|f| f.extensions.iter().copied()).collect();
+    write.extend(export_extensions());
+    let mut seen = std::collections::HashSet::new();
+    write.retain(|e| seen.insert(*e));
+    format!("{USAGE}\nReadable formats: .{}\nWritable formats: .{}\n", OPEN_EXTS.join(", ."), write.join(", ."))
 }
 
 /// Does a subcommand's `args` ask for the usage? `--help` or `-h` counts where an option goes, not as
@@ -174,12 +229,13 @@ fn main() -> ExitCode {
     prefs_dir::install_fonts();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.first().map(String::as_str) {
-        // `commands` and `info` take no options, so `--help` or `-h` anywhere after them prints the
+        // `info` and `boards` take no options, so `--help` or `-h` anywhere after them prints the
         // usage. The other subcommands check for it themselves.
-        Some("commands" | "info" | "kashida-diagnostics") if help_requested(&args[1..], &[]) => help(),
+        Some("info" | "boards" | "kashida-diagnostics") if help_requested(&args[1..], &[]) => help(),
         Some("mcp") => mcp(&args[1..]),
         Some("run") => run(&args[1..]),
-        Some("commands") => commands(),
+        Some("commands") => commands(&args[1..]),
+        Some("boards") => boards(&args[1..]), // Varos
         Some("kashida-diagnostics") => {
             if let [family, text] = &args[1..] {
                 let style = vectorcraft_doc::CharStyle { font_family: family.clone(), size: 72.0, ..Default::default() };
@@ -286,10 +342,42 @@ fn mcp(args: &[String]) -> Result<(), String> {
     Server::new(backend).serve(std::io::BufReader::new(stdin), std::io::stdout()).map_err(|e| e.to_string())
 }
 
-fn commands() -> Result<(), String> {
+fn commands(args: &[String]) -> Result<(), String> {
+    if help_requested(args, &["--search"]) {
+        return help();
+    }
+    // Varos: --search and --ids, so an agent need not read the whole catalogue.
+    let (mut search, mut ids) = (None::<String>, false);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--search" => search = Some(it.next().ok_or("--search needs a text")?.to_lowercase()),
+            "--ids" => ids = true,
+            other => return Err(format!("unknown commands option `{other}`")),
+        }
+    }
     let mut h = Headless::new();
-    let v = h.call("engine.commands", json!({}))?;
-    outln!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+    let mut v = h.call("engine.commands", json!({}))?;
+    let field = |c: &Value, k: &str| c.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+    if let (Some(text), Some(list)) = (&search, v.as_array_mut()) {
+        list.retain(|c| ["id", "label"].iter().any(|k| field(c, k).to_lowercase().contains(text.as_str())));
+    }
+    if ids {
+        for c in v.as_array().into_iter().flatten() {
+            outln!("{} — {}", field(c, "id"), field(c, "label"));
+        }
+    } else {
+        outln!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+    }
+    Ok(())
+}
+
+/// Varos: the boards open in the running app.
+fn boards(args: &[String]) -> Result<(), String> {
+    if let Some(a) = args.first() {
+        return Err(format!("unknown boards option `{a}`"));
+    }
+    outln!("{}", serde_json::to_string_pretty(&varos_live::boards()?).unwrap_or_default());
     Ok(())
 }
 
@@ -500,7 +588,7 @@ fn command_step(v: Value) -> Result<Step, String> {
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    let valued = ["--in", "-i", "--cmd", "-c", "--params", "-p", "--commands", "--export", "-o", "--scale", "-s"];
+    let valued = ["--in", "-i", "--cmd", "-c", "--params", "-p", "--commands", "--export", "-o", "--scale", "-s", "--as", "--board", "--revision"];
     if help_requested(args, &valued) {
         return help();
     }
@@ -510,6 +598,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut params_for: Option<usize> = None;
     let mut stdin_read = false;
     let mut scale = 1.0;
+    let mut varos = varos_live::Options::default(); // Varos: --live and what goes with it
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = |what: &str| it.next().cloned().ok_or_else(|| format!("{a} needs {what}"));
@@ -548,10 +637,20 @@ fn run(args: &[String]) -> Result<(), String> {
                 let raw = val("a number")?;
                 scale = raw.parse::<f64>().map_err(|_| format!("--scale {raw}: not a number"))?;
             }
+            // Varos: in the open app.
+            "--live" => varos.live = true,
+            "--as" => varos.name = Some(val("a name")?),
+            "--board" => varos.board = Some(val("a board id (see `vectorcraft-cli boards`)")?),
+            "--revision" => {
+                let raw = val("a number")?;
+                varos.revision = Some(raw.parse().map_err(|_| format!("--revision {raw}: not a revision number"))?);
+            }
             other => return Err(format!("unknown run option `{other}`")),
         }
     }
 
+    let first = steps.first().and_then(|s| if let Step::Cmd(id, _) = s { Some(id.as_str()) } else { None });
+    let (mut live, attached) = varos_live::start(&varos, input.as_deref(), first)?; // Varos
     let mut h = with_stores(Headless::new());
     let mut out = std::io::stdout().lock();
     // A reader that stopped early (a closed pipe) isn't an error, and the batch goes on: its later
@@ -569,10 +668,17 @@ fn run(args: &[String]) -> Result<(), String> {
             r => r.map_err(|e| e.to_string()),
         }
     };
+    if let Some(line) = attached {
+        emit(line)?;
+    }
     if let Some(path) = &input {
-        let r = h.call("app.open", json!({"path": path})).map_err(|e| format!("open {path}: {e}"))?;
-        emit(json!({"step": "open", "path": path, "result": r}))?;
-    } else if !matches!(steps.first(), Some(Step::Cmd(id, _)) if id == "file.new") {
+        let r = match &mut live {
+            Some(live) => live.open(path), // Varos
+            None => h.call("app.open", json!({"path": path})),
+        };
+        let r = r.map_err(|e| format!("open {path}: {e}"))?;
+        emit(varos_live::placed(json!({"step": "open", "path": path, "result": r}), live.as_ref()))?;
+    } else if live.is_none() && !matches!(steps.first(), Some(Step::Cmd(id, _)) if id == "file.new") {
         h.ensure_document();
     }
     // Each step's result, for later steps to refer to (`"$1.id"`, see `vectorcraft_engine::steps`).
@@ -583,18 +689,25 @@ fn run(args: &[String]) -> Result<(), String> {
         let r = match step {
             Step::Cmd(id, params) => {
                 let params = vectorcraft_engine::steps::resolve(&params, &results).map_err(|e| format!("step {n} ({id}): {e}"))?;
-                let r = h.call("engine.execute", json!({"command": id, "params": params})).map_err(|e| format!("step {n} ({id}): {e}"))?;
-                emit(json!({"step": "cmd", "command": id, "result": r}))?;
+                let r = match &mut live {
+                    Some(live) => live.execute(&id, params), // Varos
+                    None => h.call("engine.execute", json!({"command": id, "params": params})),
+                };
+                let r = r.map_err(|e| format!("step {n} ({id}): {e}"))?;
+                emit(varos_live::placed(json!({"step": "cmd", "command": id, "result": r}), live.as_ref()))?;
                 r
             }
             Step::Export(path) => {
-                let r = if is_template(&path) {
-                    h.call("engine.execute", json!({"command": "file.saveAsTemplate", "params": {"path": path, "format": "ait"}}))
-                } else {
-                    h.call("app.export", with_pixel_scale(json!({"path": path}), &path, scale))
+                let template = json!({"path": path, "format": "ait"});
+                let r = match &mut live {
+                    // Varos: the app writes the file, under its guards for agents.
+                    Some(live) if is_template(&path) => live.execute("file.saveAsTemplate", template),
+                    Some(live) => live.execute("document.export", with_pixel_scale(json!({"path": path}), &path, scale)),
+                    None if is_template(&path) => h.call("engine.execute", json!({"command": "file.saveAsTemplate", "params": template})),
+                    None => h.call("app.export", with_pixel_scale(json!({"path": path}), &path, scale)),
                 };
                 let r = r.map_err(|e| format!("step {n}: export {path}: {e}"))?;
-                emit(json!({"step": "export", "result": r}))?;
+                emit(varos_live::placed(json!({"step": "export", "result": r}), live.as_ref()))?;
                 r
             }
         };

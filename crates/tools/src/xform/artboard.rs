@@ -485,13 +485,9 @@ impl Tool for ArtboardTool {
         match key {
             ToolKey::Delete | ToolKey::Backspace => {
                 // A locked artboard isn't deleted.
-                let mut sel: Vec<usize> = self.selected(cx).into_iter().filter(|i| cx.doc.artboards.get(*i).is_some_and(|a| !a.locked)).collect();
-                if self.drag.is_some() || cx.doc.artboards.len() <= 1 || self.active >= cx.doc.artboards.len() || sel.is_empty() {
+                let sel: Vec<usize> = self.selected(cx).into_iter().filter(|i| cx.doc.artboards.get(*i).is_some_and(|a| !a.locked)).collect();
+                if self.drag.is_some() || self.active >= cx.doc.artboards.len() || sel.is_empty() {
                     return vec![];
-                }
-                // With every artboard selected, keep the first one in the current order.
-                if sel.len() == cx.doc.artboards.len() {
-                    sel.retain(|i| *i != 0);
                 }
                 self.active = sel.first().copied().unwrap_or(0).saturating_sub(1);
                 self.others.clear();
@@ -856,12 +852,12 @@ mod tests {
         let v = preview_params(&t.pointer(&c, &ev(PointerKind::Drag, 470.0, 450.0)));
         assert_eq!((v["indices"].clone(), v["dx"].as_f64()), (json!([0, 1]), Some(20.0)));
         assert_eq!(t.pointer(&c, &ev(PointerKind::Up, 470.0, 450.0)), vec![Action::Commit]);
-        // Delete removes both; with all three selected the keys retain the original first board.
+        // Delete removes both; with all three selected the keys remove them all.
         assert_eq!(t.key(&c, ToolKey::Delete, Mods::default()), vec![Action::Exec("artboard.delete".into(), json!({"indices": [0, 1]}))]);
         for key in [ToolKey::Delete, ToolKey::Backspace] {
             t.set_option("selected", &json!([2, 0, 1]));
             assert!(t.claims_key(&c, key));
-            assert_eq!(t.key(&c, key, Mods::default()), vec![Action::Exec("artboard.delete".into(), json!({"indices": [1, 2]}))]);
+            assert_eq!(t.key(&c, key, Mods::default()), vec![Action::Exec("artboard.delete".into(), json!({"indices": [0, 1, 2]}))]);
             assert_eq!(t.options()["selected"], json!([0]));
         }
         t.set_option("selected", &json!([0, 1, 2]));

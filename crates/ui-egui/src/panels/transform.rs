@@ -311,6 +311,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
             crate::scrub::note_label(ui, icon.rect);
             // The bounding box's angle: a new value turns the selection to it.
             let angle = bx.map_or(0.0, |b| b.angle);
+            crate::varos::lite::field::up_to(ui, 360.0); // Varos Lite
             if let Some(a) = widgets::spin_plain_named(ui, "xfp-rot", Some(tl!("Rotate")), angle, "°", 2, 96.0, 15.0, -360.0, &ANGLE_PRESETS)
                 && a != angle
             {
@@ -320,6 +321,7 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
             let icon = icons::icon(ui, "dc-shear", 16.0, t.icon).on_hover_text(tl!("Shear"));
             crate::scrub::note_label(ui, icon.rect);
             // Shear is relative: the field rests at 0° and a new value shears by it.
+            crate::varos::lite::field::up_to(ui, 89.0); // Varos Lite
             if let Some(a) = widgets::spin_plain_named(ui, "xfp-shear", Some(tl!("Shear")), 0.0, "°", 2, 96.0, 15.0, -89.0, &SHEAR_PRESETS)
                 && a != 0.0
                 && a.abs() < 90.0

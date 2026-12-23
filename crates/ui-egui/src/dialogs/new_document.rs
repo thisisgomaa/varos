@@ -66,6 +66,11 @@ const DETAILS: f32 = 292.0;
 /// Height of the dialog's content.
 const HEIGHT: f32 = 600.0;
 
+/// Varos Lite: [`HEIGHT`], less where the window is too low for it.
+fn height(ctx: &egui::Context) -> f32 {
+    if crate::varos::lite::ENABLED { HEIGHT.min(ctx.content_rect().height() - 88.0).max(200.0) } else { HEIGHT }
+}
+
 /// Open New Document on the most recent settings (or Letter), named after the next untitled
 /// document.
 pub fn open(app: &mut VectorcraftApp) {
@@ -170,6 +175,11 @@ fn set_layout(d: &mut Dialog, key: &str, v: Value) {
     d.fields.insert("artboardLayout".into(), l);
 }
 
+/// Varos Lite: less air round the columns where the window is narrow.
+fn tight(ctx: &egui::Context) -> bool {
+    crate::varos::lite::ENABLED && ctx.content_rect().width() < 1040.0
+}
+
 /// The New Document dialog window `id` in the shared modal frame.
 fn window(ctx: &egui::Context, id: &str, margin: i8, add: impl FnOnce(&mut egui::Ui)) {
     super::modal::show(ctx, id, egui::Id::unique(("dialog", id)), -20.0, margin, add);
@@ -205,17 +215,21 @@ fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
         // window.
         super::modal::drag_band(ui, ui.max_rect().top() + 44.0);
         ui.horizontal_top(|ui| {
-            egui::Frame::NONE.inner_margin(egui::Margin { left: 22, right: 14, top: 14, bottom: 18 }).show(ui, |ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(640.0);
-                    ui.set_min_height(HEIGHT - 32.0);
-                    b.create |= presets(app, ui, &mut d);
+            egui::Frame::NONE
+                .inner_margin(egui::Margin { left: if tight(ctx) { 14 } else { 22 }, right: if tight(ctx) { 8 } else { 14 }, top: 14, bottom: 18 })
+                .show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        // Varos Lite: a narrow window keeps the details and Create on screen.
+                        let room = if crate::varos::lite::ENABLED { ctx.content_rect().width() - DETAILS - 96.0 } else { 640.0 };
+                        ui.set_width(room.clamp(320.0, 640.0));
+                        ui.set_min_height(height(ui.ctx()) - 32.0);
+                        b.create |= presets(app, ui, &mut d);
+                    });
                 });
-            });
-            egui::Frame::NONE.fill(t.panel_darker).inner_margin(egui::Margin::same(18)).show(ui, |ui| {
+            egui::Frame::NONE.fill(t.panel_darker).inner_margin(egui::Margin::same(if tight(ctx) { 14 } else { 18 })).show(ui, |ui| {
                 ui.vertical(|ui| {
                     ui.set_width(DETAILS);
-                    ui.set_min_height(HEIGHT);
+                    ui.set_min_height(height(ui.ctx()));
                     details(app, ui, &mut d, &mut b);
                 });
             });
@@ -254,7 +268,7 @@ fn presets(app: &VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
         return false;
     }
     let mut create = false;
-    egui::ScrollArea::vertical().id_salt(("newdoc-presets", cat)).max_height(HEIGHT - 110.0).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt(("newdoc-presets", cat)).max_height(height(ui.ctx()) - 110.0).auto_shrink([false, false]).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(12.0, 12.0);
             let (w, h, preset, units) = (d.f64("width", 0.0), d.f64("height", 0.0), d.str("preset"), unit(d));
@@ -330,9 +344,28 @@ pub fn preset_card(ui: &mut egui::Ui, s: &DocSettings, selected: bool) -> egui::
 
 /// The Preset Details column.
 fn details(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog, b: &mut Buttons) {
-    let t = Tokens::get(ui.ctx());
     ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
     let top = ui.cursor().top();
+    if crate::varos::lite::ENABLED {
+        // Varos Lite: the settings scroll in a low window, so Close and Create stay in it.
+        let room = ui.ctx().content_rect().height() - 88.0 - 44.0;
+        egui::ScrollArea::vertical().id_salt("newdoc-details").max_height(room).min_scrolled_height(room).show(ui, |ui| settings(app, ui, d));
+    } else {
+        settings(app, ui, d);
+    }
+    // Close and Create at the bottom right.
+    let height = height(ui.ctx());
+    ui.add_space((height - (ui.cursor().top() - top) - 28.0).max(12.0));
+    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 28.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        b.create |= widgets::primary_button(ui, tl!("Create")).clicked();
+        ui.add_space(8.0);
+        b.close = widgets::secondary_button(ui, tl!("Close")).clicked();
+    });
+}
+
+/// Preset Details above the buttons.
+fn settings(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog) {
+    let t = Tokens::get(ui.ctx());
     ui.label(egui::RichText::new(tl!("PRESET DETAILS")).font(theme::semibold(VAROS_UI.control_font)).color(t.text_dim));
     ui.add_space(8.0);
     ui.horizontal(|ui| {
@@ -386,13 +419,6 @@ fn details(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog, b: &mut 
     if widgets::flat_button(ui, tl!("More Settings"), DETAILS).clicked() {
         d.kind = MORE.into();
     }
-    // Close and Create at the bottom right.
-    ui.add_space((HEIGHT - (ui.cursor().top() - top) - 28.0).max(12.0));
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 28.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        b.create |= widgets::primary_button(ui, tl!("Create")).clicked();
-        ui.add_space(8.0);
-        b.close = widgets::secondary_button(ui, tl!("Close")).clicked();
-    });
 }
 
 /// Save Preset: the preset's name, Save and Cancel.
@@ -454,6 +480,7 @@ fn orientation(ui: &mut egui::Ui, d: &mut Dialog) {
 fn artboards(ui: &mut egui::Ui, d: &mut Dialog, width: f32) {
     let n = d.f64("artboards", 1.0);
     ui.horizontal(|ui| {
+        crate::varos::lite::field::up_to(ui, MAX_ARTBOARDS as f64); // Varos Lite
         if let Some(v) = widgets::spin_plain(ui, "newdoc-artboards", n, "", 0, width, 1.0, 1.0, &[]) {
             d.fields.insert("artboards".into(), json!(v.round().clamp(1.0, MAX_ARTBOARDS as f64) as u64));
         }
@@ -570,6 +597,7 @@ fn show_more(app: &mut VectorcraftApp, ctx: &egui::Context) {
                 widgets::field_label(ui, egui::RichText::new(tl!("Columns:")).color(t.text));
                 let grid = matches!(lay, ArtboardLayout::GridByRow | ArtboardLayout::GridByColumn);
                 ui.add_enabled_ui(grid, |ui| {
+                    crate::varos::lite::field::up_to(ui, n); // Varos Lite
                     if let Some(v) = widgets::spin_plain(ui, "newdoc-columns", cols as f64, "", 0, 76.0, 1.0, 1.0, &[]) {
                         set_layout(&mut d, "columns", json!(v.round().clamp(1.0, n) as u64));
                     }

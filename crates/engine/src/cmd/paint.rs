@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Swap Fill and Stroke",
             [],
             Some("Shift+X"),
-            "{ids?|id?} swap the fill and stroke of the selection (type too) and of the defaults",
+            "{ids?|id?, activeItem?: false (swap the active appearance row with the topmost paint of the other kind)} swap the fill and stroke of the selection (type too) and of the defaults",
             has_doc,
             swap
         ),
@@ -644,14 +644,19 @@ pub(super) fn restore_unpainted_stroke(ap: &mut Appearance, index: Option<usize>
 }
 
 fn swap(s: &mut Session, p: &Value) -> Result<Value> {
-    let ids = paint_targets(s, p)?;
+    // Varos Lite: the picker can swap the exact appearance row it displays.
+    let active = switch_or(p, "activeItem", false, "paint.swap")?.then(|| s.appearance_item()).flatten();
+    let ids = if active.is_some() { super::appearance::appearance_targets(s, p)? } else { paint_targets(s, p)? };
     if !ids.is_empty() {
         // When every object comes out as it was, the document and its undo history stay as they are.
         let before = s.doc()?.doc.clone();
+        let mut shifted = Vec::new();
         super::overprint::edit_counted(s, "Swap Fill and Stroke", |d| {
             for id in &ids {
                 let Some(n) = d.node_mut(*id) else { continue };
-                if let NodeKind::Text(t) = &mut n.kind {
+                if active.is_none()
+                    && let NodeKind::Text(t) = &mut n.kind
+                {
                     for r in &mut t.runs {
                         let fill = std::mem::take(&mut r.style.fill);
                         r.style.fill = std::mem::take(&mut r.style.stroke);
@@ -659,14 +664,26 @@ fn swap(s: &mut Session, p: &Value) -> Result<Value> {
                     }
                     continue;
                 }
-                let f = n.appearance.fill_paint();
-                let st = n.appearance.stroke_paint();
-                n.appearance.set_fill(st);
-                restore_unpainted_stroke(&mut n.appearance, None, &f);
-                n.appearance.set_stroke(f);
+                let ap = &mut n.appearance;
+                let fill = ap.item_of_kind(active, true);
+                let stroke = ap.item_of_kind(active, false);
+                let f = ap.paint_at(fill, true).cloned().unwrap_or(Paint::None);
+                let st = ap.paint_at(stroke, false).cloned().unwrap_or(Paint::None);
+                if stroke.is_some() && ap.fill().is_none() {
+                    // Inserting a first fill at zero moves the indexed stroke up one slot.
+                    restore_unpainted_stroke(ap, stroke, &f);
+                    ap.set_stroke_at(stroke, f);
+                    ap.set_fill(st);
+                    shifted.push(*id);
+                } else {
+                    ap.set_fill_at(fill, st);
+                    restore_unpainted_stroke(ap, stroke, &f);
+                    ap.set_stroke_at(stroke, f);
+                }
             }
             Ok(super::appearance::count_changed(d, &before, &ids))
         })?;
+        s.remap_appearance_item(&shifted, |i| i.checked_add(1));
     }
     if s.paint.stroke.is_none() && !s.paint.fill.is_none() && s.paint.stroke_width == 0.0 {
         s.paint.stroke_width = 1.0;

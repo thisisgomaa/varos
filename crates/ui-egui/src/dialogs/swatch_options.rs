@@ -260,16 +260,21 @@ fn hex_field(ui: &mut egui::Ui, hex: &str) -> Option<Color> {
     let edited_id = id.with("edited");
     let edited = editing && ui.data_mut(|m| m.get_temp::<bool>(edited_id)).unwrap_or(false);
     let mut buf: String = if edited { ui.data_mut(|m| m.get_temp::<String>(id)).unwrap_or_else(|| hex.to_string()) } else { hex.to_string() };
-    let resp = egui::Frame::NONE
-        .fill(t.input)
-        .stroke(egui::Stroke::new(1.0, if editing { t.accent } else { t.input_border }))
-        .corner_radius(VAROS_UI.control_radius)
-        .inner_margin(egui::Margin::symmetric(6, 4))
-        .show(ui, |ui| {
-            crate::theme::strong_selected_text(ui);
-            ui.add(egui::TextEdit::singleline(&mut buf).id(id).frame(egui::Frame::NONE).desired_width(70.0).char_limit(7))
-        })
-        .inner;
+    // Varos Lite: the one field box.
+    let lite = crate::varos::lite::ENABLED;
+    let one = lite.then(|| crate::varos::lite::field::edit(ui, id, 84.0, egui::TextEdit::singleline(&mut buf).char_limit(7)).0);
+    let resp = one.unwrap_or_else(|| {
+        egui::Frame::NONE
+            .fill(t.input)
+            .stroke(egui::Stroke::new(1.0, if editing { t.accent } else { t.input_border }))
+            .corner_radius(VAROS_UI.control_radius)
+            .inner_margin(egui::Margin::symmetric(6, 4))
+            .show(ui, |ui| {
+                crate::theme::strong_selected_text(ui);
+                ui.add(egui::TextEdit::singleline(&mut buf).id(id).frame(egui::Frame::NONE).desired_width(70.0).char_limit(7))
+            })
+            .inner
+    });
     let focused = ui.memory(|m| m.has_focus(id));
     ui.data_mut(|m| {
         m.insert_temp(id, buf.clone());

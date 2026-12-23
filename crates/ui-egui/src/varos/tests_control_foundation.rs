@@ -369,7 +369,9 @@ fn native_text_field_border_roles_follow_hover_and_focus_without_overriding_expl
             let mut out = frame(&ctx, time, vec![Event::PointerMoved(at)], &mut draw);
             out.textures_delta.clear();
             let field = painted_frame(&out, native.get());
-            assert_eq!((field.fill, field.stroke.color), (t.input, t.input_border), "hover keeps the field role");
+            // Lite's fields are a little lighter under the pointer.
+            let fill = if crate::varos::lite::ENABLED { t.hover } else { t.input };
+            assert_eq!((field.fill, field.stroke.color), (fill, t.input_border), "hover keeps the field role");
         }
         ctx.memory_mut(|memory| memory.request_focus(field_id));
         for time in [0.4, 0.5] {
@@ -377,7 +379,11 @@ fn native_text_field_border_roles_follow_hover_and_focus_without_overriding_expl
             out.textures_delta.clear();
             if time > 0.4 {
                 let field = painted_frame(&out, native.get());
-                assert_eq!((field.fill, field.stroke.color), (t.input, t.accent), "focused fields use the shared accent border");
+                assert_eq!(
+                    (field.fill, field.stroke.color),
+                    (t.input, crate::varos::lite::field::focus(&t)),
+                    "focused fields use the shared accent border"
+                );
                 assert_eq!(control_fill(&out, unframed.get()), None);
                 assert_eq!(control_fill(&out, readonly_rect.get()), None);
             }

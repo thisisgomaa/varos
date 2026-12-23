@@ -409,9 +409,19 @@ pub(crate) fn paint_chip(app: &mut VectorcraftApp, ui: &mut Ui, stroke: bool, si
     let mixed = mixed_paints(app, ui.ctx());
     let (paint, mixed) = if stroke { (stroke_paint, mixed.1) } else { (fill, mixed.0) };
     let tip = if stroke { tl!("Stroke") } else { tl!("Fill") };
-    let resp = crate::widgets::chip_button_named(ui, size, chevron, tip, |ui, chip| {
-        crate::widgets::proxy_chip(ui, chip, &paint, mixed, stroke.then_some(size * 0.25));
-    });
+    // Varos Lite keeps named wells without a lingering tooltip over the picker.
+    let lite = crate::varos::lite::ENABLED;
+    // Varos: a field's box in Lite's Control bar.
+    let resp = if crate::varos::lite::control_bar::inside(ui) {
+        crate::varos::lite::control_bar::chip(ui, &paint, mixed, stroke)
+    } else {
+        crate::widgets::chip_button_named(ui, size, chevron, if lite { "" } else { tip }, |ui, chip| {
+            crate::widgets::proxy_chip(ui, chip, &paint, mixed, stroke.then_some(size * 0.25));
+        })
+    };
+    if lite {
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tip));
+    }
     // A secondary click keeps the Swatches popover one click away; it keeps its own open state, as
     // its body opens menus of its own (Swatch Libraries), which an egui context menu closes with
     // them (#536).

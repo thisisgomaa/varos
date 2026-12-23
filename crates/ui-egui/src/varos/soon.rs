@@ -137,6 +137,9 @@ fn row_style(ui: &mut Ui, label: &str, icon: bool, fill_width: bool, font: f32, 
 
 /// Only decorations are added; existing items, their relative order and targets are retained.
 pub(crate) fn menus(mut tree: Vec<(&'static str, Vec<crate::menus::Item>)>) -> Vec<(&'static str, Vec<crate::menus::Item>)> {
+    if super::lite::ENABLED {
+        return super::lite::menu::tree(tree);
+    }
     use crate::menus::Item as M;
     fn before(items: &mut Vec<M>, anchor: &str, item: M) {
         if let Some(i) = items.iter().position(|item| matches!(item, M::Cmd(l, ..) | M::Sub(l, _) if *l == anchor)) {
@@ -211,6 +214,9 @@ pub(crate) fn submenu(ui: &mut Ui, children: &[crate::menus::Item]) {
 }
 
 pub(crate) fn press_condition(ui: &mut Ui) {
+    if super::lite::ENABLED {
+        return; // Lite shows no roadmap items.
+    }
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("Press:").color(Tokens::get(ui.ctx()).text_disabled));
         row(ui, "Choose press condition", false, false);
@@ -220,7 +226,10 @@ pub(crate) fn press_condition(ui: &mut Ui) {
 pub(crate) fn document_tabs(ui: &mut Ui, tabs: &[&str], current: usize) -> Option<usize> {
     ui.horizontal(|ui| {
         let changed = crate::widgets::tab_bar(ui, tabs, current);
-        row(ui, "Print rules", false, false);
+        // Lite shows no roadmap items.
+        if !super::lite::ENABLED {
+            row(ui, "Print rules", false, false);
+        }
         changed
     })
     .inner

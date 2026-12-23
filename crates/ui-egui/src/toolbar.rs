@@ -479,7 +479,7 @@ pub fn control_bar_options(app: &mut VectorcraftApp, ui: &mut Ui) {
             app.run("tool.setOption", json!({ "key": key, "value": value })).ok();
         }
     }
-    ui.separator();
+    crate::varos::lite::control_bar::edge(ui); // Varos Lite
 }
 
 /// Crop Image's box: its centre (X, Y) and size (W, H) in the general unit, set through the tool's
@@ -494,8 +494,16 @@ fn crop_options(app: &mut VectorcraftApp, ui: &mut Ui) {
     let units = app.session.general_unit();
     let c = r.center();
     for (k, lbl, v) in [("x", "X:", c.x), ("y", "Y:", c.y), ("width", "W:", r.width()), ("height", "H:", r.height())] {
-        widgets::field_label(ui, egui::RichText::new(tl!(lbl)).size(VAROS_UI.panel_body_font).color(t.text_dim));
-        if let Some(nv) = widgets::num_field(ui, ("cb-crop", k), Some(v), units, 80.0) {
+        // Varos Lite: the letter is in the field.
+        let set = if crate::varos::lite::control_bar::inside(ui) {
+            crate::varos::lite::control_bar::lettered(ui, lbl.trim_end_matches(':'), tl!(lbl), |ui| {
+                widgets::num_field_named(ui, ("cb-crop", k), Some(tl!(lbl)), Some(v), units, 80.0)
+            })
+        } else {
+            widgets::field_label(ui, egui::RichText::new(tl!(lbl)).size(VAROS_UI.panel_body_font).color(t.text_dim));
+            widgets::num_field(ui, ("cb-crop", k), Some(v), units, 80.0)
+        };
+        if let Some(nv) = set {
             let (mut c, mut w, mut h) = (c, r.width(), r.height());
             match k {
                 "x" => c.x = nv,
@@ -507,7 +515,7 @@ fn crop_options(app: &mut VectorcraftApp, ui: &mut Ui) {
             app.run("tool.setOption", json!({ "key": "rect", "value": rect })).ok();
         }
     }
-    ui.separator();
+    crate::varos::lite::control_bar::separator(ui); // Varos Lite
     for (label, key) in [(tl!("Apply"), ToolKey::Enter), (tl!("Cancel"), ToolKey::Escape)] {
         if widgets::flat_button(ui, label, 64.0).clicked() {
             let view = app.view_info();
@@ -515,7 +523,7 @@ fn crop_options(app: &mut VectorcraftApp, ui: &mut Ui) {
             crate::canvas::apply_requests(app, r);
         }
     }
-    ui.separator();
+    crate::varos::lite::control_bar::edge(ui); // Varos Lite
 }
 
 /// The Fill/Stroke proxy, Color/Gradient/None, the drawing modes, screen mode and Edit Toolbar, as
@@ -994,7 +1002,7 @@ fn puppet_warp_options(app: &mut VectorcraftApp, ui: &mut Ui) {
     if widgets::flat_button(ui, "Select All Pins", 104.0).clicked() {
         app.run("tool.setOption", json!({ "key": "selectAllPins", "value": true })).ok();
     }
-    ui.separator();
+    crate::varos::lite::control_bar::edge(ui); // Varos Lite
 }
 
 #[cfg(test)]

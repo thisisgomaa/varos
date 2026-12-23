@@ -5,6 +5,9 @@ use egui::class::HasClasses as _;
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
 use std::sync::Arc;
 
+#[path = "lite_appearance.rs"]
+pub(crate) mod lite_appearance;
+
 const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
@@ -15,10 +18,10 @@ pub const ACCENT: Color32 = rgb(0x0c8ce9);
 pub const ACCENT_ON: Color32 = Color32::WHITE;
 /// Medium-weight interface role, sharing the regular UI fallback chain.
 pub const FONT_UI_MEDIUM: &str = "ui-medium";
-/// Owner 2026-10-08: azure is the person's selection and focus; AGENT (orange, #F29A3E since the
-/// 2026-10-28 colour round) is anything an agent is doing: the artboard it works on, the objects it
-/// adds, its rows in the History panel.
-pub const AGENT: Color32 = rgb(0xf29a3e);
+/// Owner 2026-10-08: azure is the person's selection and focus; AGENT (violet since 2026-12-23,
+/// orange before) is anything an agent is doing: the artboard it works on, the objects it adds, its
+/// rows in the History panel. At least 3:1 on the dark panels and on a white artboard.
+pub const AGENT: Color32 = rgb(0xa855f7);
 /// Width of the outline around the artboard an agent works on.
 pub const AGENT_PAGE_STROKE: f32 = 1.5;
 /// Width of the outline of an object an agent created or changed (it fades out).
@@ -305,6 +308,7 @@ pub fn register_fonts(fonts: &mut FontDefinitions) {
 /// Fork hook: own one complete style application, retaining upstream's initializer as fallback.
 /// A future upstream-only consumer may decline this hook without coupling to Varos style internals.
 pub(crate) fn apply_owned(ctx: &egui::Context, brightness: Brightness, tokens: Tokens) -> bool {
+    let tokens = if crate::varos::lite::ENABLED { lite_appearance::tokens(tokens) } else { tokens };
     ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, tokens));
     apply(ctx, brightness);
     true
@@ -354,6 +358,9 @@ pub fn apply(ctx: &egui::Context, b: Brightness) {
     }
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, t.text_dim);
     v.widgets.active.bg_stroke = Stroke::new(1.0, t.accent);
+    if crate::varos::lite::ENABLED {
+        lite_appearance::visuals(&mut v, t);
+    }
     ctx.set_visuals(v);
     // Keep upstream density and named typography roles; change only the visual system.
     ctx.global_style_mut(|s| {
@@ -374,6 +381,9 @@ pub fn apply(ctx: &egui::Context, b: Brightness) {
         .into();
         s.animation_time = 0.08;
         s.visuals.disabled_alpha = 0.48;
+        if crate::varos::lite::ENABLED {
+            lite_appearance::style(s);
+        }
     });
     ctx.replace_widget_theme::<egui::widget_style::TextEditStyle>(TextFields);
     ctx.replace_widget_theme::<egui::widget_style::CheckboxStyle>(Checkboxes);
@@ -392,6 +402,10 @@ impl egui::theme::StyleProvider<egui::widget_style::TextEditStyle> for TextField
         let mut style =
             <egui::theme::DefaultStyle as egui::theme::StyleProvider<egui::widget_style::TextEditStyle>>::style(&mut egui::theme::DefaultStyle, args);
         style.atom_layout.min_size.y = 0.0;
+        if crate::varos::lite::ENABLED && !args.classes.has_class(&egui::TextEdit::CLASS_READ_ONLY) {
+            crate::varos::lite::field::text_style(&mut style.atom_layout, args.state, &Tokens::get(args.ctx));
+            return style;
+        }
         if !args.classes.has_class(&egui::TextEdit::CLASS_READ_ONLY) {
             let t = Tokens::get(args.ctx);
             style.atom_layout.frame.stroke.color = if args.state == egui::widget_style::WidgetState::Active { t.accent } else { t.input_border };
@@ -418,6 +432,14 @@ impl egui::theme::StyleProvider<egui::widget_style::ButtonStyle> for Buttons {
     fn style(&mut self, args: &egui::widget_style::StyleArgs<'_>) -> egui::widget_style::ButtonStyle {
         let mut style =
             <egui::theme::DefaultStyle as egui::theme::StyleProvider<egui::widget_style::ButtonStyle>>::style(&mut egui::theme::DefaultStyle, args);
+        if crate::varos::lite::ENABLED
+            && (args.classes.has_class(&egui::ComboBox::CLASS)
+                || args.classes.has_class(&egui::ComboBox::CLASS_OPEN)
+                || args.classes.has_class(&egui::DragValue::CLASS))
+        {
+            crate::varos::lite::field::button_style(&mut style.atom_layout, args);
+            return style;
+        }
         let special = args.classes.has_class(&egui::Button::CLASS_SELECTED)
             || args.classes.has_class(&egui::Button::CLASS_NO_FRAME)
             || args.classes.has_class(&egui::ComboBox::CLASS)
@@ -518,7 +540,15 @@ mod tests {
         );
         assert_eq!(hex(ACCENT), "#0C8CE9");
         assert_eq!(hex(ACCENT_ON), "#FFFFFF");
-        assert_eq!(hex(AGENT), "#F29A3E");
+        assert_eq!(hex(AGENT), "#A855F7");
+    }
+
+    /// What an agent does is readable on every panel and on a white artboard.
+    #[test]
+    fn the_agent_violet_shows_on_panels_and_paper() {
+        for ground in [rgb(0x141313), DARK.canvas, DARK.panel, LIGHT.canvas, LIGHT.panel, Color32::WHITE] {
+            assert!(contrast(AGENT, ground) >= 3.0, "{ground:?}: {:.2}", contrast(AGENT, ground));
+        }
     }
 
     /// Every `Tokens` field the palette owns, at both endpoints (the mapping in [`tokens_for`]).

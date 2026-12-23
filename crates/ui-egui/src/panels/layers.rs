@@ -39,6 +39,7 @@
 //! per frame than a small one.
 
 use crate::varos::theme_components::FOUNDATION as VAROS_UI; // Varos: shared UI typography and geometry.
+use crate::varos::theme_components::compact;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
@@ -54,9 +55,9 @@ use crate::widgets::{Live, PanelDrag};
 use crate::{VectorcraftApp, icons, widgets};
 
 /// Width of the eye and the lock columns.
-const COLUMN: f32 = 25.0;
+const COLUMN: f32 = if crate::varos::lite::ENABLED { 19.0 } else { 25.0 };
 /// Indent per nesting level.
-const INDENT: f32 = 14.0;
+const INDENT: f32 = if crate::varos::lite::ENABLED { 11.0 } else { 14.0 };
 /// Right edge offsets of the target circle and the selection square.
 const TARGET_X: f32 = 28.0;
 const SQUARE_X: f32 = 11.0;
@@ -154,7 +155,7 @@ fn colour_bar(ui: &Ui, n: &Node, r: egui::Rect, x: f32, colour: Color32) {
 
 /// The thumbnail of row `n` (rect `r`) at `x`; returns where it went.
 fn row_thumb(ui: &Ui, view: &View, n: &Arc<Node>, r: egui::Rect, x: f32) -> egui::Rect {
-    let s = (view.h - 4.0).min(40.0);
+    let s = (view.h - 4.0).min(if crate::varos::lite::ENABLED { 16.0 } else { 40.0 });
     let th = egui::Rect::from_min_size(egui::pos2(x, r.center().y - s / 2.0), vec2(s, s));
     ui.painter().rect_filled(th, 0.0, Color32::WHITE);
     ui.painter().rect_stroke(th, 0.0, Stroke::new(1.0, view.t.border), StrokeKind::Outside);
@@ -604,11 +605,17 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         rows,
         opts: app.ui.layers_panel.clone(),
         t,
-        h: app.ui.layers_panel.row(),
+        h: if crate::varos::lite::ENABLED && app.ui.layers_panel.row() == ROW_MEDIUM { 24.0 } else { app.ui.layers_panel.row() },
         column: ui.data(|d| d.get_temp(key("column"))),
         reveal,
         identify_xml_id: app.session.prefs.identify_objects_by == "xmlId",
     };
+    // Varos Lite uses open rows instead of the legacy cell grid.
+    let mut view = view;
+    if crate::varos::lite::ENABLED {
+        view.t.input_border = Color32::TRANSPARENT;
+        view.t.icon = Color32::from_gray(147);
+    }
     let mut out = Out::default();
     ui.add_space(6.0);
     let list_h = ui.available_height() - 34.0;
@@ -623,20 +630,19 @@ pub fn show(app: &mut VectorcraftApp, ui: &mut Ui) {
         let overflows = view.h * list.len() as f32 > list_h;
         let bar =
             if overflows { egui::scroll_area::ScrollBarVisibility::AlwaysVisible } else { egui::scroll_area::ScrollBarVisibility::AlwaysHidden };
-        egui::ScrollArea::vertical().max_height(list_h).auto_shrink([false, false]).scroll_bar_visibility(bar).show_rows(
-            ui,
-            view.h,
-            list.len(),
-            |ui, range| {
-                if let Some(i) = revealed.filter(|i| !range.contains(i)) {
-                    let top = ui.max_rect().top() + (i as f32 - range.start as f32) * view.h;
-                    ui.scroll_to_rect(egui::Rect::from_min_size(egui::pos2(ui.max_rect().left(), top), vec2(ui.max_rect().width(), view.h)), None);
-                }
-                for r in list.get(range).unwrap_or_default() {
-                    row(ui, &view, r, &mut out);
-                }
-            },
-        )
+        // The Pages list above us shares this inspector's persistent UI scope.
+        // Without a separate salt its short list clamps Layers back to zero each frame.
+        let area = egui::ScrollArea::vertical();
+        let area = if crate::varos::lite::ENABLED { area.id_salt(("lite-layer-rows", st.uid, st.active_page())) } else { area };
+        area.max_height(list_h).auto_shrink([false, false]).scroll_bar_visibility(bar).show_rows(ui, view.h, list.len(), |ui, range| {
+            if let Some(i) = revealed.filter(|i| !range.contains(i)) {
+                let top = ui.max_rect().top() + (i as f32 - range.start as f32) * view.h;
+                ui.scroll_to_rect(egui::Rect::from_min_size(egui::pos2(ui.max_rect().left(), top), vec2(ui.max_rect().width(), view.h)), None);
+            }
+            for r in list.get(range).unwrap_or_default() {
+                row(ui, &view, r, &mut out);
+            }
+        })
     });
     let list_rect = scrolled.inner.inner_rect;
     resolve_click(ui, &view, &list, &mut out);
@@ -1029,13 +1035,17 @@ fn row(ui: &mut Ui, view: &View, item: &Row, out: &mut Out) {
     // Thumbnail.
     let thumb_rect = view.opts.thumb(n).then(|| {
         let th = row_thumb(ui, view, &item.node, r, x);
-        x = th.right() + 4.0;
+        x = th.right() + if crate::varos::lite::ENABLED { 6.0 } else { 4.0 };
         th
     });
     // Name (Preferences › Units › Identify Objects By: Object Name or XML ID).
     let xml_id = view.identify_xml_id;
     let name = if doc.mask_edit.is_some_and(|m| m.layer == n.id) { "<Opacity Mask>".to_string() } else { n.identify_label(xml_id) };
-    let font = egui::FontId::proportional(VAROS_UI.body_font);
+    let font = if crate::varos::lite::ENABLED {
+        if n.is_layer() { crate::theme::semibold(compact::LABEL) } else { egui::FontId::proportional(compact::LABEL) }
+    } else {
+        egui::FontId::proportional(VAROS_UI.body_font)
+    };
     let renaming: Option<(u64, String)> = ui.data(|d| d.get_temp(rename_id()));
     let name_rect = egui::Rect::from_min_max(egui::pos2(x - 2.0, r.center().y - 10.0), egui::pos2(r.right() - 44.0, r.center().y + 10.0));
     let name_end;

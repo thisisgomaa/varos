@@ -1,6 +1,6 @@
-//! On-canvas agent presence (owner, 2026-10-08): the artboard an agent works on gets an orange
-//! outline with the agent's name, and the objects it creates or changes appear one by one with an
-//! orange outline that fades. The person's own selection stays azure and wins over orange.
+//! On-canvas agent presence (owner, 2026-10-08): the artboard an agent works on gets a violet
+//! outline with the agent's name, and the objects it creates or changes appear one by one with a
+//! violet outline that fades. The person's own selection stays azure and wins over violet.
 //!
 //! Everything is derived on the host from the commands the agent sends and the document before and
 //! after each one ([`crate::diff`]); the agent sends nothing for it, so it costs no tokens. Nothing

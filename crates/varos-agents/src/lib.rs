@@ -7,7 +7,7 @@
 //!   ("Claude Code", "Claude Code 2").
 //! - [`diff`]: what one command changed, from the document before and after (unchanged subtrees
 //!   are shared `Arc`s and are skipped).
-//! - [`presence`]: the orange on-canvas feedback derived from those changes: the artboard an agent
+//! - [`presence`]: the violet on-canvas feedback derived from those changes: the artboard an agent
 //!   works on is outlined and the objects it creates or changes appear one by one, then fade.
 //!   Nothing is sent by the agent for this; it costs no tokens.
 //! - [`activity`]: a bounded per-document log of changes by revision, for `describe since` and for

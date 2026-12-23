@@ -48,6 +48,15 @@ pub(super) const SPEC: DialogSpec = DialogSpec {
 /// The preview area (panes and their captions) and the settings column.
 const PREVIEW_W: f32 = 620.0;
 const PREVIEW_H: f32 = 470.0;
+/// Varos Lite: the preview area, smaller where the window would not hold the dialog.
+fn preview_size(ctx: &egui::Context) -> egui::Vec2 {
+    let full = egui::vec2(PREVIEW_W, PREVIEW_H);
+    if !crate::varos::lite::ENABLED {
+        return full;
+    }
+    let screen = ctx.content_rect().size();
+    egui::vec2(screen.x - SIDE_W - GAP - 68.0, screen.y - 246.0).max(egui::vec2(320.0, 200.0)).min(full)
+}
 const SIDE_W: f32 = 296.0;
 const GAP: f32 = 16.0;
 /// Label column and field widths of the settings column.
@@ -486,7 +495,7 @@ fn body(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog) -> bool {
     let mut browser = false;
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
-            ui.set_width(PREVIEW_W);
+            ui.set_width(preview_size(ui.ctx()).x);
             browser = preview_area(app, ui, d, &settings);
         });
         ui.add_space(GAP);
@@ -510,7 +519,7 @@ fn preview_area(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog, set
         d.fields.insert("__view".into(), json!(VIEWS[i]));
     }
     ui.add_space(4.0);
-    let (area, resp) = ui.allocate_exact_size(egui::vec2(PREVIEW_W, PREVIEW_H), egui::Sense::click_and_drag());
+    let (area, resp) = ui.allocate_exact_size(preview_size(ui.ctx()), egui::Sense::click_and_drag());
     let pan_id = egui::Id::unique("save-for-web-pan");
     let mut pan: egui::Vec2 = ui.ctx().data(|m| m.get_temp(pan_id)).unwrap_or_default();
     if resp.dragged() {
@@ -685,7 +694,7 @@ fn pairs<T: Copy>(all: &[T], key: fn(T) -> &'static str, label: fn(T) -> &'stati
 fn side(app: &mut VectorcraftApp, ui: &mut egui::Ui, d: &mut Dialog, s: Option<&WebSettings>) {
     presets_row(app, ui, d, s);
     widgets::divider(ui);
-    egui::ScrollArea::vertical().id_salt("sfw-settings").max_height(PREVIEW_H - 40.0).auto_shrink([false, true]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("sfw-settings").max_height(preview_size(ui.ctx()).y - 40.0).auto_shrink([false, true]).show(ui, |ui| {
         let choice = |ui: &mut egui::Ui, d: &mut Dialog, key: &str, label: &str, options: &[(&str, &str)]| {
             form::choice(ui, d, key, label, (LABEL_W, FIELD_W), options);
         };

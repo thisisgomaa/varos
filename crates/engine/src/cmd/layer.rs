@@ -134,7 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete Artboard",
             ["Window", "Artboards"],
             None,
-            "{index | indices: [index…]} delete artboards (with their guides) in one step; one is always left, and a locked one is an error",
+            "{index | indices: [index…]} delete artboards (with their guides) in one step; without any left the document is a free canvas, and a locked one is an error",
             has_doc,
             artboard_delete
         ),
@@ -841,8 +841,7 @@ fn video_pixel_aspect(p: &Value, cmd: &str) -> Result<Option<f64>> {
 
 fn artboard_new(s: &mut Session, p: &Value) -> Result<Value> {
     let d0 = &s.doc()?.doc;
-    let last = d0.artboards.last().map(|a| a.rect).unwrap_or(Rect::new(0.0, 0.0, 612.0, 792.0));
-    let def = Rect::new(last.x1 + 20.0, last.y0, last.x1 + 20.0 + last.width(), last.y1);
+    let def = d0.artboards.last().map_or(Rect::new(0.0, 0.0, 612.0, 792.0), |a| a.rect + vectorcraft_geom::Vec2::new(a.rect.width() + 20.0, 0.0));
     let r = rect_from(p, def);
     let color = artboard_color(p, "artboard.new")?.flatten();
     check_switches(p, &["showCenterMark", "showCrossHairs", "showVideoSafeAreas"], "artboard.new")?;
@@ -876,10 +875,11 @@ fn artboard_delete(s: &mut Session, p: &Value) -> Result<Value> {
     ok()
 }
 
-/// Delete artboards `indices` (sorted) of `d` with their guides; at least one must be left.
+/// Delete artboards `indices` (sorted) of `d` with their guides. Varos: all of them may go, which
+/// leaves a free canvas (`file.newBoard`).
 fn remove_artboards(d: &mut Document, sel: &mut vectorcraft_doc::Selection, indices: &[usize]) -> Result<()> {
-    if indices.len() >= d.artboards.len() {
-        return Err(EngineError::Other("a document needs at least one artboard".into()));
+    if indices.iter().any(|i| *i >= d.artboards.len()) {
+        return Err(EngineError::Other("no such artboard".into()));
     }
     // The last first, so the others keep their places; their guides go with them.
     for &i in indices.iter().rev() {
@@ -892,7 +892,7 @@ fn remove_artboards(d: &mut Document, sel: &mut vectorcraft_doc::Selection, indi
 
 /// The artboards Delete Empty Artboards deletes: those with no artwork
 /// ([`Document::artboard_has_art`]) that aren't locked, but artboard 1 when every artboard is one
-/// of them (a document keeps one, as Delete Artboards keeps artboard 1).
+/// of them: a new document keeps its page.
 pub(crate) fn empty_artboards(d: &Document) -> Vec<usize> {
     let mut empty: Vec<usize> = d.artboards.iter().enumerate().filter(|(_, a)| !a.locked && !d.artboard_has_art(a.rect)).map(|(i, _)| i).collect();
     if empty.len() == d.artboards.len() {

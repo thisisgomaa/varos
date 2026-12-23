@@ -588,9 +588,9 @@ pub fn control_bar_details(app: &mut VectorcraftApp, ui: &mut egui::Ui) -> bool 
         .add(egui::Label::new(egui::RichText::new(&name).size(VAROS_UI.panel_body_font).color(t.accent).underline()).sense(egui::Sense::click()))
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     egui::Popup::menu(&resp).show(|ui| link_menu(app, ui, id, linked));
-    ui.separator();
+    crate::varos::lite::control_bar::separator(ui); // Varos Lite
     ui.label(egui::RichText::new(details).size(VAROS_UI.panel_body_font).color(t.text_dim));
-    ui.separator();
+    crate::varos::lite::control_bar::separator(ui); // Varos Lite
     link_buttons(app, ui, id, linked, &name, None);
     crate::panels::image_trace::trace_button(app, ui, crate::panels::image_trace::TRACE_BUTTON_W);
     for (label, cmd, w) in [(tl!("Mask"), "object.maskImage", 52.0), (tl!("Crop Image"), "ui.cropImage", 84.0)] {
@@ -598,7 +598,7 @@ pub fn control_bar_details(app: &mut VectorcraftApp, ui: &mut egui::Ui) -> bool 
             crate::menus::invoke(app, cmd, json!({}));
         }
     }
-    ui.separator();
+    crate::varos::lite::control_bar::edge(ui);
     true
 }
 
